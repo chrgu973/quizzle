@@ -1,3 +1,4 @@
+import type { ScoringMode } from "@/lib/game/scoring";
 import { getSupabaseBrowserClient } from "./client";
 
 // Calls that move a game forward. The database checks every one of them
@@ -5,8 +6,19 @@ import { getSupabaseBrowserClient } from "./client";
 
 export type Answer = {
   player_id: string;
+  question_number: number;
   option: number;
-  answered_at: string;
+  /** Time from the question opening to the answer, by the database clock. */
+  elapsed_ms: number;
+};
+
+/** One quiz in a room, with the settings it is played with. */
+export type Quiz = {
+  quiz_number: number;
+  scoring_mode: ScoringMode;
+  question_count: number;
+  answer_seconds: number;
+  started_at: string;
 };
 
 async function call(name: string, args: Record<string, unknown>) {
@@ -17,8 +29,20 @@ async function call(name: string, args: Record<string, unknown>) {
 
 // Host phone ---------------------------------------------------------------
 
-export async function startQuiz(playerToken: string): Promise<void> {
-  await call("start_quiz", { p_player_token: playerToken });
+export async function startQuiz(
+  playerToken: string,
+  settings: {
+    scoringMode: ScoringMode;
+    questionCount: number;
+    answerSeconds: number;
+  },
+): Promise<void> {
+  await call("start_quiz", {
+    p_player_token: playerToken,
+    p_scoring_mode: settings.scoringMode,
+    p_question_count: settings.questionCount,
+    p_answer_seconds: settings.answerSeconds,
+  });
 }
 
 // Phones -------------------------------------------------------------------
@@ -50,38 +74,63 @@ export async function submitAnswer(
 // Shared screen (the game clock) -------------------------------------------
 // Each returns false if the room had already moved on, which is harmless.
 
-export async function openQuestion(
-  screenToken: string,
-  answerSeconds: number,
-): Promise<boolean> {
+/** countdown -> question */
+export async function openQuestion(screenToken: string): Promise<boolean> {
   return (await call("open_question", {
     p_screen_token: screenToken,
-    p_answer_seconds: answerSeconds,
   })) as boolean;
 }
 
+/** question -> reveal */
 export async function revealQuestion(screenToken: string): Promise<boolean> {
   return (await call("reveal_question", {
     p_screen_token: screenToken,
   })) as boolean;
 }
 
-export async function finishQuiz(screenToken: string): Promise<boolean> {
-  return (await call("finish_quiz", {
+/** reveal -> countdown to the next question, or results after the last one */
+export async function nextQuestion(screenToken: string): Promise<boolean> {
+  return (await call("next_question", {
     p_screen_token: screenToken,
   })) as boolean;
 }
 
-/** The answers of one quiz. The database hides them while the question is open. */
+// Reading ------------------------------------------------------------------
+
+export async function getQuiz(
+  roomId: string,
+  quizNumber: number,
+): Promise<Quiz> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("quizzes")
+    .select(
+      "quiz_number, scoring_mode, question_count, answer_seconds, started_at",
+    )
+    .eq("room_id", roomId)
+    .eq("quiz_number", quizNumber)
+    .single<Quiz>();
+  if (error) throw error;
+  return data;
+}
+
+/**
+ * Answers in one quiz, to one question or to all of them. The database hides
+ * the answers to a question while it is open.
+ */
 export async function getAnswers(
   roomId: string,
   quizNumber: number,
+  questionNumber?: number,
 ): Promise<Answer[]> {
-  const { data, error } = await getSupabaseBrowserClient()
+  let query = getSupabaseBrowserClient()
     .from("answers")
-    .select("player_id, option, answered_at")
+    .select("player_id, question_number, option, elapsed_ms")
     .eq("room_id", roomId)
     .eq("quiz_number", quizNumber);
+  if (questionNumber !== undefined) {
+    query = query.eq("question_number", questionNumber);
+  }
+  const { data, error } = await query;
   if (error) throw error;
   return data;
 }

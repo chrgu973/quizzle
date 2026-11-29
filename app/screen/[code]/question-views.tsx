@@ -4,16 +4,28 @@ import { useEffect, useState, type ReactNode } from "react";
 import { AnswerOption } from "@/components/answer-option";
 import { PlayerCard } from "@/components/player-card";
 import { SecondsLeft } from "@/components/seconds-left";
-import { HARDCODED_QUESTION, type Question } from "@/lib/game/questions";
-import { ANSWER_SECONDS, COUNTDOWN_SECONDS } from "@/lib/game/timing";
+import type { Question } from "@/lib/game/questions";
+import { COUNTDOWN_SECONDS } from "@/lib/game/timing";
 import { getAnswers, type Answer } from "@/lib/supabase/game";
 import type { Player, RoomState } from "@/lib/supabase/lobby";
 
 // The shared screen during a question: countdown, question, reveal.
 
-export function CountdownView() {
+/** "Question 3 of 10" */
+export type Progress = { number: number; count: number };
+
+function ProgressLabel({ progress }: { progress: Progress }) {
+  return (
+    <p className="text-xl font-semibold uppercase tracking-widest opacity-60">
+      Question {progress.number} of {progress.count}
+    </p>
+  );
+}
+
+export function CountdownView({ progress }: { progress: Progress }) {
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6">
+      <ProgressLabel progress={progress} />
       <p className="text-4xl font-bold">Get ready!</p>
       <SecondsLeft
         seconds={COUNTDOWN_SECONDS}
@@ -25,11 +37,13 @@ export function CountdownView() {
 
 function QuestionLayout({
   question,
+  progress,
   top,
   correct,
   children,
 }: {
   question: Question;
+  progress: Progress;
   top: ReactNode;
   /** Set at the reveal: fades out the wrong options. */
   correct?: number;
@@ -38,7 +52,10 @@ function QuestionLayout({
   return (
     <main className="flex flex-1 flex-col gap-10 p-10">
       <div className="flex items-start justify-between gap-8">
-        <h1 className="text-5xl font-bold leading-tight">{question.text}</h1>
+        <div className="flex flex-col gap-3">
+          <ProgressLabel progress={progress} />
+          <h1 className="text-5xl font-bold leading-tight">{question.text}</h1>
+        </div>
         {top}
       </div>
       <div className="grid grid-cols-2 gap-6 text-4xl">
@@ -57,13 +74,22 @@ function QuestionLayout({
   );
 }
 
-export function QuestionView() {
+export function QuestionView({
+  question,
+  progress,
+  answerSeconds,
+}: {
+  question: Question;
+  progress: Progress;
+  answerSeconds: number;
+}) {
   return (
     <QuestionLayout
-      question={HARDCODED_QUESTION}
+      question={question}
+      progress={progress}
       top={
         <SecondsLeft
-          seconds={ANSWER_SECONDS}
+          seconds={answerSeconds}
           className="flex size-28 shrink-0 items-center justify-center rounded-full bg-violet-600 text-6xl font-black text-white"
         />
       }
@@ -75,17 +101,20 @@ type AnswersState = Map<string, Answer> | "loading" | "error";
 
 export function RevealView({
   room,
+  question,
+  progress,
   players,
 }: {
   room: RoomState;
+  question: Question;
+  progress: Progress;
   players: Player[];
 }) {
-  const question = HARDCODED_QUESTION;
   const [answers, setAnswers] = useState<AnswersState>("loading");
 
   useEffect(() => {
     let active = true;
-    getAnswers(room.id, room.quiz_number).then(
+    getAnswers(room.id, room.quiz_number, room.question_number).then(
       (list) => {
         if (active) {
           setAnswers(new Map(list.map((answer) => [answer.player_id, answer])));
@@ -99,11 +128,12 @@ export function RevealView({
     return () => {
       active = false;
     };
-  }, [room.id, room.quiz_number]);
+  }, [room.id, room.quiz_number, room.question_number]);
 
   return (
     <QuestionLayout
       question={question}
+      progress={progress}
       correct={question.correct}
       top={<p className="shrink-0 text-4xl font-bold">Answer</p>}
     >
