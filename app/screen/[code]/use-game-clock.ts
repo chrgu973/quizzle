@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect } from "react";
+import { COUNTDOWN_SECONDS, REVEAL_SECONDS } from "@/lib/game/timing";
 import {
-  ANSWER_SECONDS,
-  COUNTDOWN_SECONDS,
-  REVEAL_SECONDS,
-} from "@/lib/game/timing";
-import { finishQuiz, openQuestion, revealQuestion } from "@/lib/supabase/game";
+  nextQuestion,
+  openQuestion,
+  revealQuestion,
+  type Quiz,
+} from "@/lib/supabase/game";
 import type { RoomState } from "@/lib/supabase/lobby";
 
 /**
@@ -16,26 +17,33 @@ import type { RoomState } from "@/lib/supabase/lobby";
  */
 export function useGameClock(
   room: RoomState | null,
+  quiz: Quiz | null,
   screenToken: string | null,
 ): void {
   const phase = room?.phase;
   const quizNumber = room?.quiz_number;
+  const questionNumber = room?.question_number;
+  // The answer time of the current quiz, once its settings are loaded.
+  const answerSeconds =
+    quiz && quiz.quiz_number === quizNumber ? quiz.answer_seconds : null;
 
   useEffect(() => {
-    if (!screenToken || !phase || phase === "lobby") return;
+    if (!screenToken || !phase) return;
+    if (phase === "lobby" || phase === "results") return;
+    if (phase === "question" && answerSeconds === null) return;
 
     const steps = {
       countdown: {
         seconds: COUNTDOWN_SECONDS,
-        next: () => openQuestion(screenToken, ANSWER_SECONDS),
+        next: () => openQuestion(screenToken),
       },
       question: {
-        seconds: ANSWER_SECONDS,
+        seconds: answerSeconds ?? 0,
         next: () => revealQuestion(screenToken),
       },
       reveal: {
         seconds: REVEAL_SECONDS,
-        next: () => finishQuiz(screenToken),
+        next: () => nextQuestion(screenToken),
       },
     };
     const step = steps[phase];
@@ -56,5 +64,5 @@ export function useGameClock(
       active = false;
       clearTimeout(timer);
     };
-  }, [phase, quizNumber, screenToken]);
+  }, [phase, quizNumber, questionNumber, answerSeconds, screenToken]);
 }

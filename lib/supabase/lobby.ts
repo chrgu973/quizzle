@@ -7,14 +7,19 @@ export type Room = {
   code: string;
 };
 
-/** lobby -> countdown -> question -> reveal -> lobby */
-export type Phase = "lobby" | "countdown" | "question" | "reveal";
+/**
+ * lobby -> (countdown -> question -> reveal) for each question -> results.
+ * The next quiz starts from results.
+ */
+export type Phase = "lobby" | "countdown" | "question" | "reveal" | "results";
 
 /** The parts of a room that change during a game. */
 export type RoomState = Room & {
   joining_open: boolean;
   phase: Phase;
   quiz_number: number;
+  /** Which question of the current quiz is on, counting from 0. */
+  question_number: number;
 };
 
 export type Player = {
@@ -50,7 +55,8 @@ export async function createRoom(): Promise<
   };
 }
 
-const ROOM_STATE_COLUMNS = "id, code, joining_open, phase, quiz_number";
+const ROOM_STATE_COLUMNS =
+  "id, code, joining_open, phase, quiz_number, question_number";
 
 /** Returns the room with this code, or null if there is none. */
 export async function getRoom(code: string): Promise<RoomState | null> {
