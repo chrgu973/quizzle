@@ -73,6 +73,7 @@ Difficulty is relative to the topic. Target answer rates are starting values, to
 - LLM calls and API keys only on the server.
 - LLMs are called through OpenAI-compatible APIs. Proposal, not final: Groq for topic check and generation, Claude as verifier, OpenRouter as fallback.
 - Database changes only as migration files in `supabase/migrations/`.
+- New tables are not exposed to the Data API automatically, and Row Level Security is on by default. Every migration that creates a table must also grant access to it and add RLS policies, or the app gets "permission denied".
 - The Screen Wake Lock API keeps screens on.
 
 ### Folders
