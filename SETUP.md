@@ -69,22 +69,8 @@ Then open http://localhost:3000. Stop the server with Ctrl+C. Open the project i
 
 The first time you push, a browser window opens to log in to GitHub.
 
-## 5. Everyday workflow
+You'll get the values for `.env.local` privately from Christian.
 
-```powershell
-git checkout main
-git pull                          # get the latest code
-git checkout -b feature/my-change # new branch for your change
-# ...write code...
-git add .
-git commit -m "Short description of the change"
-git push -u origin feature/my-change
-```
+## 5. Next
 
-Then open the link that `git push` prints and create a pull request on GitHub.
-
-## 6. Rules
-
-- Never commit secrets. Keys go in `.env.local`, which Christian shares privately – never on WhatsApp or GitHub.
-- Never push directly to `main`. Work in a branch and open a pull request.
-- Stuck? Ask in the group – include a screenshot of the error.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before your first change. It has the rules and the everyday workflow.
