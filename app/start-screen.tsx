@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { use, useEffect, useRef, useState } from "react";
 import { browser } from "react-dom";
@@ -60,6 +61,12 @@ export function StartScreen() {
           Your phone becomes the remote control.
         </p>
       </div>
+      <Link
+        href="/"
+        className="text-base font-medium opacity-70 underline-offset-4 hover:opacity-100 hover:underline"
+      >
+        ← Back to mode selection
+      </Link>
     </main>
   );
 }
