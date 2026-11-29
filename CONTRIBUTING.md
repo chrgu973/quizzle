@@ -25,4 +25,5 @@ Then open the link that `git push` prints and create a pull request.
 - **Branch names:** `feature/…`, `fix/…` or `docs/…`.
 - **Pull request title:** short, in English and in the imperative, for example `feat: add join screen`. Only the title reaches `main`, because pull requests are squash merged.
 - **Get the latest `main` into your branch:** `git fetch` and then `git merge origin/main`. If there are merge conflicts, VS Code shows them – ask if you're unsure (rule 5).
+- **After your pull request is merged:** `git checkout main`, `git pull`, then `git branch -D feature/short-name`. Git doesn't see a squash-merged branch as merged, so `-d` refuses.
 - **Language:** code, comments, docs and pull requests are in English.
