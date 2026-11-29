@@ -1,25 +1,18 @@
 "use client";
 
-import { use, useEffect, useState, type FormEvent } from "react";
+import { use, useState, type FormEvent } from "react";
 import { browser } from "react-dom";
 import { CenteredMessage } from "@/components/centered-message";
-import { PlayerAvatar } from "@/components/player-avatar";
 import { AVATARS } from "@/lib/game/avatars";
 import {
   NICKNAME_MAX_LENGTH,
   isValidNickname,
-  isValidRoomCode,
   normalizeNickname,
   normalizeRoomCode,
 } from "@/lib/game/room";
-import {
-  getRoom,
-  joinRoom,
-  type JoinError,
-  type Player,
-} from "@/lib/supabase/lobby";
-
-type RoomState = "loading" | "open" | "closed" | "not_found" | "error";
+import { joinRoom, type JoinError, type Player } from "@/lib/supabase/lobby";
+import { useLiveRoom } from "@/lib/supabase/use-live-room";
+import { PlayerGame } from "./player-game";
 
 const ERROR_TEXT: Record<JoinError, string> = {
   room_not_found: "This room doesn't exist.",
@@ -44,39 +37,22 @@ function readHostToken(): string | null {
   return looksValid ? token : null;
 }
 
-// A phone joining a room: nickname and avatar, then a waiting screen.
+// A phone joining a room: nickname and avatar, then the game.
 export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
   const code = normalizeRoomCode(use(params).code);
   use(browser("Reads the host link from the address bar."));
 
   const [hostToken, setHostToken] = useState(readHostToken);
-  const [loaded, setLoaded] = useState<RoomState>("loading");
-  const roomState: RoomState = isValidRoomCode(code) ? loaded : "not_found";
+  const room = useLiveRoom(code);
 
   const [nickname, setNickname] = useState("");
   const [avatar, setAvatar] = useState<number | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [player, setPlayer] = useState<Player | null>(null);
-
-  useEffect(() => {
-    if (!isValidRoomCode(code)) return;
-    let active = true;
-    getRoom(code).then(
-      (room) => {
-        if (!active) return;
-        if (!room) setLoaded("not_found");
-        else setLoaded(room.joining_open ? "open" : "closed");
-      },
-      (loadError: unknown) => {
-        console.error("Could not load the room", loadError);
-        if (active) setLoaded("error");
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, [code]);
+  const [joined, setJoined] = useState<{
+    player: Player;
+    playerToken: string;
+  } | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -96,7 +72,7 @@ export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
     setSubmitting(false);
 
     if (result.ok) {
-      setPlayer(result.player);
+      setJoined({ player: result.player, playerToken: result.playerToken });
       return;
     }
     if (
@@ -108,44 +84,38 @@ export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
     setError(ERROR_TEXT[result.error]);
   }
 
-  if (player) {
-    return (
-      <main className="flex flex-1 flex-col items-center justify-center gap-6 p-8 text-center">
-        <PlayerAvatar avatar={player.avatar} className="text-9xl" />
-        <p className="text-3xl font-bold">{player.nickname}</p>
-        <p className="text-xl">
-          {player.is_host ? "You're the host!" : "You're in!"}
-        </p>
-        <p className="opacity-70">
-          {player.is_host
-            ? "Players are joining. Watch the big screen."
-            : "Look at the big screen and wait for the quiz to start."}
-        </p>
-      </main>
-    );
-  }
-
-  if (roomState === "loading") {
+  if (room === "loading") {
     return <CenteredMessage title="Quizzle">Loading…</CenteredMessage>;
   }
-  if (roomState === "not_found") {
+  if (room === "not_found") {
     return (
       <CenteredMessage title="Room not found">
         Check the code on the big screen.
       </CenteredMessage>
     );
   }
-  if (roomState === "closed") {
-    return (
-      <CenteredMessage title="Joining is closed">
-        A quiz is running. You can join when it ends.
-      </CenteredMessage>
-    );
-  }
-  if (roomState === "error") {
+  if (room === "error") {
     return (
       <CenteredMessage title="Connection problem">
         Check the internet connection and reload the page.
+      </CenteredMessage>
+    );
+  }
+
+  if (joined) {
+    return (
+      <PlayerGame
+        room={room}
+        player={joined.player}
+        playerToken={joined.playerToken}
+      />
+    );
+  }
+
+  if (!room.joining_open) {
+    return (
+      <CenteredMessage title="Joining is closed">
+        A quiz is running. You can join when it ends.
       </CenteredMessage>
     );
   }
