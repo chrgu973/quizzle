@@ -44,8 +44,8 @@ export function useRoomPlayers(room: Room | null): {
     // in between is missed.
     const unsubscribe = subscribeToNewPlayers(
       { id: roomId, code: roomCode },
+      (player) => addPlayers([player]),
       {
-        onPlayer: (player) => addPlayers([player]),
         onSubscribed: () => {
           getPlayers(roomId).then(
             (existing) => {

@@ -5,7 +5,7 @@ import { use, useEffect, useRef, useState } from "react";
 import { browser } from "react-dom";
 import { CenteredMessage } from "@/components/centered-message";
 import { QrCode } from "@/components/qr-code";
-import { createRoom, type Room } from "@/lib/supabase/lobby";
+import { createRoom, saveScreenToken, type Room } from "@/lib/supabase/lobby";
 import { useRoomPlayers } from "@/lib/supabase/use-room-players";
 
 // The shared screen before anyone hosts: creates a room and shows the
@@ -22,10 +22,17 @@ export function StartScreen() {
     // React runs effects twice in development. Create only one room.
     if (started.current) return;
     started.current = true;
-    createRoom().then(setRoom, (error: unknown) => {
-      console.error("Could not create a room", error);
-      setFailed(true);
-    });
+    createRoom().then(
+      (created) => {
+        // The lobby page needs it to run the game clock.
+        saveScreenToken(created.code, created.screenToken);
+        setRoom(created);
+      },
+      (error: unknown) => {
+        console.error("Could not create a room", error);
+        setFailed(true);
+      },
+    );
   }, []);
 
   const { players, status } = useRoomPlayers(room);
