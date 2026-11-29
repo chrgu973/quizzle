@@ -8,7 +8,9 @@ A live quiz for a group in the same room or on a video call. A shared screen (TV
 
 ## Game flow
 
-- The shared screen shows "Scan to host". The host's phone becomes the remote control and, by default, also a player.
+- The start screen lets you choose between **Single player** and **Multiplayer**.
+- **Single player:** plays a quiz directly in the browser with no room or phone needed (answer time and scoring mode can be chosen before starting).
+- **Multiplayer:** the shared screen shows "Scan to host". The host's phone becomes the remote control and, by default, also a player.
 - The shared screen only displays; it is never a player.
 - Players join with a QR code or room code, a nickname and one of 16 avatars. No fixed number of players.
 - Joining is closed during a quiz and open between quizzes.
@@ -79,7 +81,9 @@ Difficulty is relative to the topic. Target answer rates are starting values, to
 ### Folders
 
 ```
-app/page.tsx              shared screen start ("Scan to host")
+app/page.tsx              start screen (Single player or Multiplayer)
+app/host/                 shared screen start ("Scan to host")
+app/solo/                 single-player quiz in the browser
 app/screen/[code]/        shared screen during the game
 app/play/[code]/          phones: join and answer; host controls too
 app/api/topic/            topic check
