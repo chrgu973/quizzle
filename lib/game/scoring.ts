@@ -6,7 +6,7 @@ import { calculateSpeedPoints, type ScoringMode } from "./solo";
 //   on correct answers; players still tied share the place.
 // Speed: 1,000 points for an instant correct answer, falling to 500 at the
 //   time limit. Players with the same points share the place.
-// No answer counts as wrong.
+// No answer counts as wrong. A voided question counts for nobody.
 
 export type { ScoringMode };
 
@@ -28,6 +28,8 @@ export type QuizResultsInput = {
   /** Everyone who took part, also those who never answered. */
   playerIds: readonly string[];
   answers: readonly ScoredAnswer[];
+  /** Question numbers the host voided. Answers to them are ignored. */
+  voidedQuestions?: readonly number[];
 };
 
 export type PlayerResult = {
@@ -54,8 +56,10 @@ export function rankPlayers(input: QuizResultsInput): PlayerResult[] {
     });
   }
 
+  const voided = new Set(input.voidedQuestions);
   const counted = new Set<string>();
   for (const answer of input.answers) {
+    if (voided.has(answer.questionNumber)) continue;
     const result = results.get(answer.playerId);
     const correctOption = input.correctOptions[answer.questionNumber];
     // Only one answer per player and question counts (the database also
@@ -92,4 +96,15 @@ export function rankPlayers(input: QuizResultsInput): PlayerResult[] {
     ranked.push({ ...result, place: tied ? previous.place : index + 1 });
   });
   return ranked;
+}
+
+/** How many questions of a quiz count: all except the voided ones. */
+export function countedQuestions(
+  questionCount: number,
+  voidedQuestions: readonly number[],
+): number {
+  const voided = new Set(
+    voidedQuestions.filter((number) => number >= 0 && number < questionCount),
+  );
+  return questionCount - voided.size;
 }

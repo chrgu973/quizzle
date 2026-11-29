@@ -22,13 +22,20 @@ function ProgressLabel({ progress }: { progress: Progress }) {
   );
 }
 
-export function CountdownView({ progress }: { progress: Progress }) {
+export function CountdownView({
+  progress,
+  paused,
+}: {
+  progress: Progress;
+  paused: boolean;
+}) {
   return (
     <main className="flex flex-1 flex-col items-center justify-center gap-6">
       <ProgressLabel progress={progress} />
       <p className="text-4xl font-bold">Get ready!</p>
       <SecondsLeft
         seconds={COUNTDOWN_SECONDS}
+        paused={paused}
         className="text-[12rem] font-black"
       />
     </main>
@@ -78,10 +85,12 @@ export function QuestionView({
   question,
   progress,
   answerSeconds,
+  paused,
 }: {
   question: Question;
   progress: Progress;
   answerSeconds: number;
+  paused: boolean;
 }) {
   return (
     <QuestionLayout
@@ -90,6 +99,7 @@ export function QuestionView({
       top={
         <SecondsLeft
           seconds={answerSeconds}
+          paused={paused}
           className="flex size-28 shrink-0 items-center justify-center rounded-full bg-violet-600 text-6xl font-black text-white"
         />
       }
@@ -129,6 +139,20 @@ export function RevealView({
       active = false;
     };
   }, [room.id, room.quiz_number, room.question_number]);
+
+  if (room.question_voided) {
+    return (
+      <QuestionLayout
+        question={question}
+        progress={progress}
+        top={<p className="shrink-0 text-4xl font-bold">Voided</p>}
+      >
+        <p className="rounded-2xl bg-amber-500/15 p-6 text-center text-3xl font-bold">
+          The host voided this question. It doesn&apos;t count for anyone.
+        </p>
+      </QuestionLayout>
+    );
+  }
 
   return (
     <QuestionLayout

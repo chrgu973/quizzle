@@ -8,11 +8,19 @@ import { OPTION_LABELS, QUESTIONS, getQuestion } from "@/lib/game/questions";
 import type { ScoringMode } from "@/lib/game/scoring";
 import { DEFAULT_SCORING_MODE } from "@/lib/game/solo";
 import { ANSWER_SECONDS } from "@/lib/game/timing";
-import { startQuiz, submitAnswer, type AnswerError } from "@/lib/supabase/game";
+import {
+  pauseGame,
+  resumeGame,
+  startQuiz,
+  submitAnswer,
+  voidQuestion,
+  type AnswerError,
+} from "@/lib/supabase/game";
 import type { Player, RoomState } from "@/lib/supabase/lobby";
 
 const ANSWER_ERROR_TEXT: Record<AnswerError, string> = {
   question_not_open: "Time's up.",
+  paused: "The game is paused.",
   too_late: "Time's up.",
   already_answered: "You have already answered.",
   unknown: "Your answer could not be sent. Try again.",
@@ -30,7 +38,8 @@ const questionKey = (room: RoomState) =>
   `${room.quiz_number}:${room.question_number}`;
 
 // A phone after joining. Follows the room's phase: waiting, get ready,
-// options, result, quiz over. The host also gets the start controls.
+// options, result, quiz over. The host also gets the start controls, and
+// pause and void during a quiz.
 export function PlayerGame({
   room,
   player,
@@ -99,78 +108,200 @@ export function PlayerGame({
     return <CenteredMessage title="This question is missing" />;
   }
 
-  switch (room.phase) {
-    case "countdown":
-      return (
-        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
-          <p className="opacity-70">Question {room.question_number + 1}</p>
-          <p className="text-4xl font-black">Get ready!</p>
-        </main>
-      );
+  const content = questionPhase();
+  // The host also plays, with their controls above the game.
+  return player.is_host ? (
+    <div className="flex flex-1 flex-col">
+      <HostGameBar room={room} playerToken={playerToken} />
+      {content}
+    </div>
+  ) : (
+    content
+  );
 
-    case "question":
-      if (myAnswer && myAnswer.status !== "failed") {
-        return (
-          <main className="flex flex-1 flex-col items-center justify-center gap-6 p-8 text-center">
-            <AnswerOption
-              index={myAnswer.option}
-              text={question.options[myAnswer.option]}
-              className="text-3xl"
-            />
-            <p className="text-xl">
-              {myAnswer.status === "sending" ? "Sending…" : "Answer locked in"}
-            </p>
-          </main>
-        );
-      }
-      return (
-        <main className="flex flex-1 flex-col gap-4 p-4">
-          <p className="text-center opacity-70">
-            Read the question on the big screen.
-          </p>
-          {myAnswer?.error && (
-            <p
-              role="alert"
-              className="rounded-xl bg-red-500/15 p-3 text-center"
-            >
-              {myAnswer.error}
-            </p>
-          )}
-          <div className="grid flex-1 grid-cols-1 gap-4 text-2xl">
-            {question.options.map((text, index) => (
-              <button
-                key={index}
-                type="button"
-                onClick={() => choose(index)}
-                className="flex"
-              >
-                <AnswerOption index={index} text={text} className="flex-1" />
-              </button>
-            ))}
-          </div>
-        </main>
-      );
+  // What the phone shows during the countdown, the question and the reveal.
+  function questionPhase(): ReactNode {
+    if (!question) return null;
 
-    case "reveal": {
-      const saved = myAnswer?.status === "saved" ? myAnswer : null;
-      const correct = saved?.option === question.correct;
-      const correctLabel = `${OPTION_LABELS[question.correct]}: ${
-        question.options[question.correct]
-      }`;
+    if (room.paused_at !== null) {
       return (
-        <main
-          className={`flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center ${
-            correct ? "bg-emerald-600/25" : "bg-red-600/15"
-          }`}
-        >
-          <p className="text-6xl font-black">
-            {correct ? "Correct!" : saved ? "Wrong" : "No answer"}
+        <main className="flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center">
+          <p className="text-5xl font-black">Paused</p>
+          <p className="opacity-70">
+            {player.is_host
+              ? "Tap Resume to continue."
+              : "The host will continue soon."}
           </p>
-          {!correct && <p className="text-xl">The answer was {correctLabel}</p>}
         </main>
       );
     }
+
+    switch (room.phase) {
+      case "countdown":
+        return (
+          <main className="flex flex-1 flex-col items-center justify-center gap-4 p-8">
+            <p className="opacity-70">Question {room.question_number + 1}</p>
+            <p className="text-4xl font-black">Get ready!</p>
+          </main>
+        );
+
+      case "question":
+        if (myAnswer && myAnswer.status !== "failed") {
+          return (
+            <main className="flex flex-1 flex-col items-center justify-center gap-6 p-8 text-center">
+              <AnswerOption
+                index={myAnswer.option}
+                text={question.options[myAnswer.option]}
+                className="text-3xl"
+              />
+              <p className="text-xl">
+                {myAnswer.status === "sending"
+                  ? "Sending…"
+                  : "Answer locked in"}
+              </p>
+            </main>
+          );
+        }
+        return (
+          <main className="flex flex-1 flex-col gap-4 p-4">
+            <p className="text-center opacity-70">
+              Read the question on the big screen.
+            </p>
+            {myAnswer?.error && (
+              <p
+                role="alert"
+                className="rounded-xl bg-red-500/15 p-3 text-center"
+              >
+                {myAnswer.error}
+              </p>
+            )}
+            <div className="grid flex-1 grid-cols-1 gap-4 text-2xl">
+              {question.options.map((text, index) => (
+                <button
+                  key={index}
+                  type="button"
+                  onClick={() => choose(index)}
+                  className="flex"
+                >
+                  <AnswerOption index={index} text={text} className="flex-1" />
+                </button>
+              ))}
+            </div>
+          </main>
+        );
+
+      case "reveal": {
+        if (room.question_voided) {
+          return (
+            <main className="flex flex-1 flex-col items-center justify-center gap-4 bg-amber-500/15 p-8 text-center">
+              <p className="text-5xl font-black">Question voided</p>
+              <p className="text-xl">It doesn&apos;t count for anyone.</p>
+            </main>
+          );
+        }
+        const saved = myAnswer?.status === "saved" ? myAnswer : null;
+        const correct = saved?.option === question.correct;
+        const correctLabel = `${OPTION_LABELS[question.correct]}: ${
+          question.options[question.correct]
+        }`;
+        return (
+          <main
+            className={`flex flex-1 flex-col items-center justify-center gap-4 p-8 text-center ${
+              correct ? "bg-emerald-600/25" : "bg-red-600/15"
+            }`}
+          >
+            <p className="text-6xl font-black">
+              {correct ? "Correct!" : saved ? "Wrong" : "No answer"}
+            </p>
+            {!correct && (
+              <p className="text-xl">The answer was {correctLabel}</p>
+            )}
+          </main>
+        );
+      }
+
+      default:
+        return null;
+    }
   }
+}
+
+// The host's controls during a quiz: pause or resume, and void the current
+// question (during the question or its reveal). Void needs a second tap.
+function HostGameBar({
+  room,
+  playerToken,
+}: {
+  room: RoomState;
+  playerToken: string;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // The question the host tapped "Void" for once, waiting for the second tap.
+  const [confirmingFor, setConfirmingFor] = useState<string | null>(null);
+
+  const paused = room.paused_at !== null;
+  const canVoid =
+    (room.phase === "question" || room.phase === "reveal") &&
+    !room.question_voided;
+  const confirming = canVoid && confirmingFor === questionKey(room);
+
+  async function run(action: () => Promise<unknown>) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await action();
+    } catch (error) {
+      console.error("Host action failed", error);
+      setFailed(true);
+    }
+    setBusy(false);
+  }
+
+  function onVoid() {
+    if (!confirming) {
+      setConfirmingFor(questionKey(room));
+      return;
+    }
+    setConfirmingFor(null);
+    void run(() => voidQuestion(playerToken));
+  }
+
+  return (
+    <div className="flex flex-col gap-2 border-b border-foreground/10 p-3">
+      <div className="flex gap-2">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() =>
+            run(() =>
+              paused ? resumeGame(playerToken) : pauseGame(playerToken),
+            )
+          }
+          className="flex-1 rounded-xl bg-violet-600 py-3 font-bold text-white disabled:opacity-50"
+        >
+          {paused ? "Resume" : "Pause"}
+        </button>
+        {canVoid && (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onVoid}
+            className={`flex-1 rounded-xl py-3 font-bold disabled:opacity-50 ${
+              confirming ? "bg-red-600 text-white" : "bg-foreground/10"
+            }`}
+          >
+            {confirming ? "Tap again to void" : "Void question"}
+          </button>
+        )}
+      </div>
+      {failed && (
+        <p role="alert" className="text-center text-sm">
+          That didn&apos;t work. Try again.
+        </p>
+      )}
+    </div>
+  );
 }
 
 function Waiting({

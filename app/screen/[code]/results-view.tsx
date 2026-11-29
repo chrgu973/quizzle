@@ -3,8 +3,17 @@
 import { useEffect, useState } from "react";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { QUESTIONS } from "@/lib/game/questions";
-import { rankPlayers, type PlayerResult } from "@/lib/game/scoring";
-import { getAnswers, type Answer, type Quiz } from "@/lib/supabase/game";
+import {
+  countedQuestions,
+  rankPlayers,
+  type PlayerResult,
+} from "@/lib/game/scoring";
+import {
+  getAnswers,
+  getVoidedQuestions,
+  type Answer,
+  type Quiz,
+} from "@/lib/supabase/game";
 import type { Player, RoomState } from "@/lib/supabase/lobby";
 
 const SCORING_LABELS = { most_correct: "Most correct", speed: "Speed" };
@@ -24,19 +33,22 @@ export function ResultsView({
   quiz: Quiz;
   players: Player[];
 }) {
-  const [answers, setAnswers] = useState<Answer[] | "loading" | "error">(
-    "loading",
-  );
+  const [loaded, setLoaded] = useState<
+    { answers: Answer[]; voided: number[] } | "loading" | "error"
+  >("loading");
 
   useEffect(() => {
     let active = true;
-    getAnswers(room.id, quiz.quiz_number).then(
-      (list) => {
-        if (active) setAnswers(list);
+    Promise.all([
+      getAnswers(room.id, quiz.quiz_number),
+      getVoidedQuestions(room.id, quiz.quiz_number),
+    ]).then(
+      ([answers, voided]) => {
+        if (active) setLoaded({ answers, voided });
       },
       (error: unknown) => {
         console.error("Could not load the answers", error);
-        if (active) setAnswers("error");
+        if (active) setLoaded("error");
       },
     );
     return () => {
@@ -44,12 +56,15 @@ export function ResultsView({
     };
   }, [room.id, quiz.quiz_number]);
 
-  if (answers === "loading") {
+  if (loaded === "loading") {
     return <main className="flex-1" />;
   }
 
+  const voided = loaded === "error" ? [] : loaded.voided;
+  // Voided questions count for nobody, so "7/9 correct" if one was voided.
+  const counted = countedQuestions(quiz.question_count, voided);
   const ranked =
-    answers === "error"
+    loaded === "error"
       ? null
       : rankPlayers({
           scoringMode: quiz.scoring_mode,
@@ -58,12 +73,13 @@ export function ResultsView({
             (question) => question.correct,
           ),
           playerIds: players.map((player) => player.id),
-          answers: answers.map((answer) => ({
+          answers: loaded.answers.map((answer) => ({
             playerId: answer.player_id,
             questionNumber: answer.question_number,
             option: answer.option,
             elapsedMs: answer.elapsed_ms,
           })),
+          voidedQuestions: voided,
         });
   const playersById = new Map(players.map((player) => [player.id, player]));
 
@@ -73,6 +89,8 @@ export function ResultsView({
         <h1 className="text-6xl font-black">Results</h1>
         <p className="text-xl opacity-70">
           {SCORING_LABELS[quiz.scoring_mode]} · {quiz.question_count} questions
+          {counted < quiz.question_count &&
+            ` (${quiz.question_count - counted} voided)`}
         </p>
       </header>
 
@@ -88,6 +106,7 @@ export function ResultsView({
                 result={result}
                 player={player}
                 quiz={quiz}
+                counted={counted}
               />
             ) : null;
           })}
@@ -107,10 +126,13 @@ function ResultRow({
   result,
   player,
   quiz,
+  counted,
 }: {
   result: PlayerResult;
   player: Player;
   quiz: Quiz;
+  /** Questions that count (not voided). */
+  counted: number;
 }) {
   const winner = result.place === 1;
   return (
@@ -125,7 +147,7 @@ function ResultRow({
       <PlayerAvatar avatar={player.avatar} className="text-5xl" />
       <span className="flex-1 truncate font-bold">{player.nickname}</span>
       <span className="tabular-nums">
-        {result.correctCount}/{quiz.question_count} correct
+        {result.correctCount}/{counted} correct
       </span>
       <span className="w-40 text-right font-bold tabular-nums">
         {quiz.scoring_mode === "speed"
