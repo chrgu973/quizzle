@@ -45,11 +45,29 @@ export async function startQuiz(
   });
 }
 
+/** Returns false if there was nothing to pause. */
+export async function pauseGame(playerToken: string): Promise<boolean> {
+  return (await call("pause_game", { p_player_token: playerToken })) as boolean;
+}
+
+/** Returns false if the game was not paused. */
+export async function resumeGame(playerToken: string): Promise<boolean> {
+  return (await call("resume_game", {
+    p_player_token: playerToken,
+  })) as boolean;
+}
+
+/** Voids the current question, during the question or its reveal. */
+export async function voidQuestion(playerToken: string): Promise<void> {
+  await call("void_question", { p_player_token: playerToken });
+}
+
 // Phones -------------------------------------------------------------------
 
 // The error codes submit_answer() raises in the database.
 const ANSWER_ERRORS = [
   "question_not_open",
+  "paused",
   "too_late",
   "already_answered",
 ] as const;
@@ -133,4 +151,18 @@ export async function getAnswers(
   const { data, error } = await query;
   if (error) throw error;
   return data;
+}
+
+/** The question numbers the host voided in one quiz. */
+export async function getVoidedQuestions(
+  roomId: string,
+  quizNumber: number,
+): Promise<number[]> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("voided_questions")
+    .select("question_number")
+    .eq("room_id", roomId)
+    .eq("quiz_number", quizNumber);
+  if (error) throw error;
+  return data.map((row) => row.question_number as number);
 }

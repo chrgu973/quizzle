@@ -1,5 +1,9 @@
 /// <reference types="vitest/globals" />
-import { rankPlayers, type QuizResultsInput } from "./scoring";
+import {
+  countedQuestions,
+  rankPlayers,
+  type QuizResultsInput,
+} from "./scoring";
 
 // Two questions: the correct option is 1 for the first, 2 for the second.
 const base: Omit<QuizResultsInput, "scoringMode" | "answers"> = {
@@ -158,5 +162,63 @@ describe("rankPlayers, unexpected input", () => {
       answers: [answer("ann", 5, 1, 100)],
     });
     expect(ranked.find((r) => r.playerId === "ann")?.correctCount).toBe(0);
+  });
+});
+
+describe("rankPlayers, voided questions", () => {
+  it("ignores answers to a voided question in Most correct", () => {
+    const ranked = rankPlayers({
+      ...base,
+      scoringMode: "most_correct",
+      voidedQuestions: [0],
+      answers: [
+        // ann was right on the voided question only.
+        answer("ann", 0, 1, 1000),
+        answer("bob", 1, 2, 5000),
+      ],
+    });
+    expect(ranked.map((r) => [r.playerId, r.place, r.correctCount])).toEqual([
+      ["bob", 1, 1],
+      ["ann", 2, 0],
+      ["cleo", 2, 0],
+    ]);
+  });
+
+  it("gives no points for a voided question in Speed", () => {
+    const ranked = rankPlayers({
+      ...base,
+      scoringMode: "speed",
+      voidedQuestions: [1],
+      answers: [answer("ann", 0, 1, 0), answer("ann", 1, 2, 0)],
+    });
+    expect(ranked.find((r) => r.playerId === "ann")?.points).toBe(1000);
+  });
+
+  it("does not count a voided question's time in the tie break", () => {
+    const ranked = rankPlayers({
+      ...base,
+      scoringMode: "most_correct",
+      voidedQuestions: [1],
+      answers: [
+        answer("ann", 0, 1, 2000),
+        answer("bob", 0, 1, 2000),
+        answer("bob", 1, 2, 100),
+      ],
+    });
+    expect(ranked.slice(0, 2).map((r) => [r.playerId, r.place])).toEqual([
+      ["ann", 1],
+      ["bob", 1],
+    ]);
+  });
+});
+
+describe("countedQuestions", () => {
+  it("leaves out voided questions", () => {
+    expect(countedQuestions(10, [])).toBe(10);
+    expect(countedQuestions(10, [2, 7])).toBe(8);
+  });
+
+  it("ignores duplicates and question numbers outside the quiz", () => {
+    expect(countedQuestions(10, [2, 2, 12, -1])).toBe(9);
   });
 });

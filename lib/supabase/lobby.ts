@@ -20,6 +20,10 @@ export type RoomState = Room & {
   quiz_number: number;
   /** Which question of the current quiz is on, counting from 0. */
   question_number: number;
+  /** When the host paused the game; null while it runs. */
+  paused_at: string | null;
+  /** Whether the host voided the current question. */
+  question_voided: boolean;
 };
 
 export type Player = {
@@ -56,7 +60,7 @@ export async function createRoom(): Promise<
 }
 
 const ROOM_STATE_COLUMNS =
-  "id, code, joining_open, phase, quiz_number, question_number";
+  "id, code, joining_open, phase, quiz_number, question_number, paused_at, question_voided";
 
 /** Returns the room with this code, or null if there is none. */
 export async function getRoom(code: string): Promise<RoomState | null> {

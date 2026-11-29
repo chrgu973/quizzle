@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useState } from "react";
+import { use, useState, type ReactNode } from "react";
 import { browser } from "react-dom";
 import { CenteredMessage } from "@/components/centered-message";
 import { getQuestion } from "@/lib/game/questions";
@@ -75,20 +75,38 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
     count: quiz.question_count,
   };
 
+  if (room.phase === "results") {
+    return (
+      <ResultsView
+        key={key}
+        room={room}
+        quiz={quiz}
+        players={playersInQuiz(players, quiz)}
+      />
+    );
+  }
+
+  // While paused, the views stay in place (so their timers stand still
+  // instead of starting over) under a cover that hides the question.
+  const paused = room.paused_at !== null;
+  let view: ReactNode;
   switch (room.phase) {
     case "countdown":
-      return <CountdownView key={key} progress={progress} />;
+      view = <CountdownView key={key} progress={progress} paused={paused} />;
+      break;
     case "question":
-      return (
+      view = (
         <QuestionView
           key={key}
           question={question}
           progress={progress}
           answerSeconds={quiz.answer_seconds}
+          paused={paused}
         />
       );
+      break;
     case "reveal":
-      return (
+      view = (
         <RevealView
           key={key}
           room={room}
@@ -97,14 +115,22 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
           players={playersInQuiz(players, quiz)}
         />
       );
-    case "results":
-      return (
-        <ResultsView
-          key={key}
-          room={room}
-          quiz={quiz}
-          players={playersInQuiz(players, quiz)}
-        />
-      );
+      break;
   }
+
+  return (
+    <>
+      {view}
+      {paused && <PausedCover />}
+    </>
+  );
+}
+
+function PausedCover() {
+  return (
+    <div className="fixed inset-0 flex flex-col items-center justify-center gap-4 bg-background">
+      <p className="text-8xl font-black">Paused</p>
+      <p className="text-2xl opacity-70">The host will continue soon.</p>
+    </div>
+  );
 }
