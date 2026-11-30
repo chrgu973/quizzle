@@ -3,4 +3,4 @@
 export const COUNTDOWN_SECONDS = 3;
 /** The default answer time. A setting later; the database allows 5, 10, 15 or 20. */
 export const ANSWER_SECONDS = 10;
-export const REVEAL_SECONDS = 5;
+export const REVEAL_SECONDS = 3;
