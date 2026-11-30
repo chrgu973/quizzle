@@ -47,6 +47,7 @@ export async function POST(request: Request) {
     playerToken?: unknown;
     setId?: unknown;
     count?: unknown;
+    verify?: unknown;
   } | null;
   const count = body?.count;
   if (
@@ -111,6 +112,8 @@ export async function POST(request: Request) {
         isDifficulty(set.difficulty) ? set.difficulty : "medium",
         count,
       ),
+      // On unless the host turned it off (a testing setting).
+      verify: body.verify !== false,
     });
   } catch (error) {
     console.error("Question generation failed", error);
@@ -120,6 +123,8 @@ export async function POST(request: Request) {
       count,
       error: code,
       message: error instanceof Error ? error.message : String(error),
+      // How far it got, and why questions were dropped.
+      ...(error instanceof LlmError ? error.details : {}),
     });
     if (code === "too_few_questions") {
       return reply({ ok: false, error: "too_few_questions" }, 502);
