@@ -5,21 +5,15 @@ import { browser } from "react-dom";
 import { CenteredMessage } from "@/components/centered-message";
 import { getQuestion } from "@/lib/game/questions";
 import { normalizeRoomCode } from "@/lib/game/room";
-import type { Quiz } from "@/lib/supabase/game";
-import { loadScreenToken, type Player } from "@/lib/supabase/lobby";
+import { loadScreenToken } from "@/lib/supabase/lobby";
 import { useLiveRoom } from "@/lib/supabase/use-live-room";
 import { useQuiz } from "@/lib/supabase/use-quiz";
 import { useRoomPlayers } from "@/lib/supabase/use-room-players";
+import { playersInQuiz } from "./game-night-data";
 import { LobbyView } from "./lobby";
 import { CountdownView, QuestionView, RevealView } from "./question-views";
 import { ResultsView } from "./results-view";
 import { useGameClock } from "./use-game-clock";
-
-/** The players who take part in a quiz: everyone who joined before it began. */
-function playersInQuiz(players: Player[], quiz: Quiz): Player[] {
-  const startedAt = Date.parse(quiz.started_at);
-  return players.filter((player) => Date.parse(player.joined_at) <= startedAt);
-}
 
 // The shared screen for one room. Shows the view for the room's phase and,
 // in the tab that created the room, runs the game clock.
@@ -76,14 +70,7 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
   };
 
   if (room.phase === "results") {
-    return (
-      <ResultsView
-        key={key}
-        room={room}
-        quiz={quiz}
-        players={playersInQuiz(players, quiz)}
-      />
-    );
+    return <ResultsView key={key} room={room} quiz={quiz} players={players} />;
   }
 
   // While paused, the views stay in place (so their timers stand still

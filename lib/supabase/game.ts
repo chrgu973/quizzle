@@ -166,3 +166,57 @@ export async function getVoidedQuestions(
   if (error) throw error;
   return data.map((row) => row.question_number as number);
 }
+
+export type VoidedQuestion = { quiz_number: number; question_number: number };
+
+/**
+ * Everything played in a room so far (a game night): all quizzes with their
+ * answers and voided questions. Answers to an open question are hidden by
+ * the database, so call this between questions or after a quiz.
+ */
+export async function getGameNight(roomId: string): Promise<{
+  quizzes: Quiz[];
+  answers: (Answer & { quiz_number: number })[];
+  voided: VoidedQuestion[];
+}> {
+  const supabase = getSupabaseBrowserClient();
+  const [quizzes, answers, voided] = await Promise.all([
+    supabase
+      .from("quizzes")
+      .select(
+        "quiz_number, scoring_mode, question_count, answer_seconds, started_at",
+      )
+      .eq("room_id", roomId)
+      .order("quiz_number")
+      .returns<Quiz[]>(),
+    getAllAnswers(roomId),
+    supabase
+      .from("voided_questions")
+      .select("quiz_number, question_number")
+      .eq("room_id", roomId),
+  ]);
+  if (quizzes.error) throw quizzes.error;
+  if (voided.error) throw voided.error;
+  return { quizzes: quizzes.data, answers, voided: voided.data };
+}
+
+// Supabase returns at most 1,000 rows per request, and a long game night can
+// have more answers than that, so they are loaded page by page.
+const PAGE_SIZE = 1000;
+
+async function getAllAnswers(
+  roomId: string,
+): Promise<(Answer & { quiz_number: number })[]> {
+  const all: (Answer & { quiz_number: number })[] = [];
+  for (let from = 0; ; from += PAGE_SIZE) {
+    const { data, error } = await getSupabaseBrowserClient()
+      .from("answers")
+      .select("player_id, quiz_number, question_number, option, elapsed_ms")
+      .eq("room_id", roomId)
+      .order("id")
+      .range(from, from + PAGE_SIZE - 1);
+    if (error) throw error;
+    all.push(...data);
+    if (data.length < PAGE_SIZE) return all;
+  }
+}
