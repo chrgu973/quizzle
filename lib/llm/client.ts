@@ -11,6 +11,8 @@ export class LlmError extends Error {
     /** For the events log, for example "rate_limited" or "http_500". */
     readonly code: string,
     message: string,
+    /** Extra details for the events log, for example why questions were dropped. */
+    readonly details?: Record<string, unknown>,
   ) {
     super(message);
   }

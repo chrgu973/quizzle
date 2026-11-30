@@ -28,6 +28,11 @@ export type QuizSettings = {
   language: Language;
   answerSeconds: AnswerTimeSeconds;
   scoringMode: ScoringMode;
+  /**
+   * Whether a second LLM checks the questions (the verifier). Not in the
+   * spec: a testing setting, to compare quizzes with and without it.
+   */
+  verifyQuestions: boolean;
 };
 
 export const QUESTION_COUNT_MIN = 5;
@@ -41,8 +46,14 @@ export function defaultQuizSettings(): QuizSettings {
     language: navigator.language.toLowerCase().startsWith("sv") ? "sv" : "en",
     answerSeconds: DEFAULT_ANSWER_TIME,
     scoringMode: DEFAULT_SCORING_MODE,
+    verifyQuestions: true,
   };
 }
+
+const VERIFY_OPTIONS = [
+  { value: "on", label: "On", hint: "A second AI checks each question" },
+  { value: "off", label: "Off", hint: "Faster, but mistakes can slip through" },
+] as const;
 
 const SCORING_OPTIONS: { value: ScoringMode; label: string; hint: string }[] = [
   {
@@ -177,6 +188,7 @@ export function QuizSetup({
       playerToken,
       setId: found.setId,
       count: requested,
+      verify: settings.verifyQuestions,
     });
     if (result?.ok) {
       setState({
@@ -289,6 +301,13 @@ export function QuizSetup({
             onChange={(value) => change("language", value)}
             columns="grid-cols-2"
           />
+          <Choice
+            legend="Question check (for testing)"
+            options={[...VERIFY_OPTIONS]}
+            value={settings.verifyQuestions ? "on" : "off"}
+            onChange={(value) => change("verifyQuestions", value === "on")}
+            columns="grid-cols-2"
+          />
         </fieldset>
 
         {state.step === "topic" && state.error && (
@@ -327,6 +346,7 @@ export function QuizSetup({
         <p className="text-2xl font-bold">{state.title}</p>
         <p className="text-sm opacity-70">
           {difficultyLabel} · {LANGUAGE_NAMES[settings.language]}
+          {!settings.verifyQuestions && " · Unchecked"}
         </p>
         <ul className="flex flex-wrap justify-center gap-2">
           {state.areas.map((area) => (
