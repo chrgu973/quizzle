@@ -29,6 +29,11 @@ export type GameNightResult = {
    */
   questionCount: number;
   quizzesPlayed: number;
+  /**
+   * The player's place in each quiz, in quiz order, or null for a quiz they
+   * did not take part in. Shows where the points come from.
+   */
+  quizPlaces: (number | null)[];
 };
 
 /** Ranks all players of a game night, best first. */
@@ -37,7 +42,7 @@ export function rankGameNight(
 ): GameNightResult[] {
   const totals = new Map<string, Omit<GameNightResult, "place">>();
 
-  for (const quiz of quizzes) {
+  quizzes.forEach((quiz, quizIndex) => {
     const questions = countedQuestions(
       quiz.correctOptions.length,
       quiz.voidedQuestions ?? [],
@@ -49,14 +54,16 @@ export function rankGameNight(
         correctCount: 0,
         questionCount: 0,
         quizzesPlayed: 0,
+        quizPlaces: quizzes.map(() => null),
       };
       total.points += placementPoints(result.place);
       total.correctCount += result.correctCount;
       total.questionCount += questions;
       total.quizzesPlayed += 1;
+      total.quizPlaces[quizIndex] = result.place;
       totals.set(result.playerId, total);
     }
-  }
+  });
 
   // sort() keeps the order players first appeared in for those who are tied.
   const sorted = [...totals.values()].sort((a, b) => b.points - a.points);

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { PlayerAvatar } from "@/components/player-avatar";
 import type { Award } from "@/lib/game/awards";
 import type { GameNightResult } from "@/lib/game/game-night";
+import { PLACEMENT_POINTS, placementPoints } from "@/lib/game/game-night";
 import { getQuestion } from "@/lib/game/questions";
 import type { PlayerResult } from "@/lib/game/scoring";
 import type { Quiz } from "@/lib/supabase/game";
@@ -13,6 +14,13 @@ const SCORING_LABELS = { most_correct: "Most correct", speed: "Speed" };
 
 function formatSeconds(ms: number): string {
   return `${(ms / 1000).toFixed(1)} s`;
+}
+
+/** 1st, 2nd, 3rd, 4th, … */
+function ordinal(place: number): string {
+  const tens = place % 100;
+  if (tens >= 11 && tens <= 13) return `${place}th`;
+  return `${place}${{ 1: "st", 2: "nd", 3: "rd" }[place % 10] ?? "th"}`;
 }
 
 function Panel({
@@ -38,10 +46,13 @@ function Panel({
 function Row({
   place,
   player,
+  detail,
   children,
 }: {
   place: number;
   player: Player;
+  /** A smaller line under the nickname. */
+  detail?: string;
   children: ReactNode;
 }) {
   return (
@@ -54,7 +65,10 @@ function Row({
         {place}
       </span>
       <PlayerAvatar avatar={player.avatar} className="text-5xl" />
-      <span className="flex-1 truncate font-bold">{player.nickname}</span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-bold">{player.nickname}</span>
+        {detail && <span className="text-lg opacity-80">{detail}</span>}
+      </span>
       {children}
     </li>
   );
@@ -118,14 +132,21 @@ function AwardCard({
   title,
   winner,
   detail,
+  wide = false,
 }: {
   icon: string;
   title: string;
   winner: string;
   detail: string;
+  /** Takes the whole width on wide screens, for a long question text. */
+  wide?: boolean;
 }) {
   return (
-    <li className="flex items-center gap-6 rounded-2xl bg-foreground/5 px-6 py-5">
+    <li
+      className={`flex items-center gap-6 rounded-2xl bg-foreground/5 px-6 py-5 ${
+        wide ? "lg:col-span-2" : ""
+      }`}
+    >
       <span className="text-6xl" aria-hidden="true">
         {icon}
       </span>
@@ -133,7 +154,7 @@ function AwardCard({
         <p className="text-lg font-semibold uppercase tracking-widest opacity-60">
           {title}
         </p>
-        <p className="truncate text-3xl font-black">{winner}</p>
+        <p className="text-3xl font-black break-words">{winner}</p>
         <p className="text-xl opacity-80">{detail}</p>
       </div>
     </li>
@@ -181,6 +202,7 @@ export function AwardsPanel({
                   key="most_missed"
                   icon="🤯"
                   title="Most missed question"
+                  wide
                   winner={
                     getQuestion(award.questionNumber)?.text ??
                     `Question ${award.questionNumber + 1}`
@@ -220,7 +242,9 @@ export function GameNightPanel({
   return (
     <Panel
       title="Game night"
-      subtitle={`${quizCount} quizzes · placement points 10/8/6/5/4/3/2/1`}
+      subtitle={`${quizCount} quizzes. Points per quiz: ${PLACEMENT_POINTS.map(
+        (points, index) => `${ordinal(index + 1)} ${points}`,
+      ).join(", ")}`}
     >
       <ol className="flex flex-col gap-3">
         {ranked.map((result) => {
@@ -230,8 +254,21 @@ export function GameNightPanel({
             result.questionCount > 0
               ? Math.round((100 * result.correctCount) / result.questionCount)
               : 0;
+          // Where the points come from, for example "1st (10) · 2nd (8)".
+          const detail = result.quizPlaces
+            .map((place) =>
+              place === null
+                ? "–"
+                : `${ordinal(place)} (${placementPoints(place)})`,
+            )
+            .join(" · ");
           return (
-            <Row key={result.playerId} place={result.place} player={player}>
+            <Row
+              key={result.playerId}
+              place={result.place}
+              player={player}
+              detail={detail}
+            >
               <span className="tabular-nums">
                 {result.correctCount} correct ({share}%)
               </span>

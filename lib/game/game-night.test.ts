@@ -47,6 +47,10 @@ describe("rankGameNight", () => {
       ["bob", 1, 28],
       ["ann", 2, 26],
     ]);
+    expect(ranked.map((r) => r.quizPlaces)).toEqual([
+      [2, 1, 1],
+      [1, 2, 2],
+    ]);
   });
 
   it("gives tied players the points of their shared place", () => {
@@ -72,11 +76,13 @@ describe("rankGameNight", () => {
       correctCount: 1,
       questionCount: 2,
       quizzesPlayed: 1,
+      quizPlaces: [null, 1],
     });
     expect(ann).toMatchObject({
       correctCount: 2,
       questionCount: 4,
       quizzesPlayed: 2,
+      quizPlaces: [1, 2],
     });
   });
 
