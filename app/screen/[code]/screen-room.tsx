@@ -4,9 +4,9 @@ import { use, useState, type ReactNode } from "react";
 import { browser } from "react-dom";
 import { CenteredMessage } from "@/components/centered-message";
 import { useWakeLock } from "@/components/use-wake-lock";
-import { getQuestion } from "@/lib/game/questions";
 import { normalizeRoomCode } from "@/lib/game/room";
 import { loadScreenToken } from "@/lib/supabase/lobby";
+import { useCurrentQuestion } from "@/lib/supabase/use-current-question";
 import { useLiveRoom } from "@/lib/supabase/use-live-room";
 import { useQuiz } from "@/lib/supabase/use-quiz";
 import { useRoomPlayers } from "@/lib/supabase/use-room-players";
@@ -29,6 +29,7 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
   const quiz = useQuiz(roomState?.id ?? null, roomState?.quiz_number ?? 0);
   useGameClock(roomState, quiz, screenToken);
   useWakeLock();
+  const question = useCurrentQuestion(roomState);
 
   if (room === "not_found") {
     return <CenteredMessage title="Room not found" />;
@@ -59,11 +60,6 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
     return <CenteredMessage title="Quizzle">Loading…</CenteredMessage>;
   }
 
-  const question = getQuestion(room.question_number);
-  if (!question) {
-    return <CenteredMessage title="This question is missing" />;
-  }
-
   // A new key for each phase of each question restarts the views' timers.
   const key = `${room.quiz_number}-${room.question_number}-${room.phase}`;
   const progress = {
@@ -78,13 +74,18 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
   // While paused, the views stay in place (so their timers stand still
   // instead of starting over) under a cover that hides the question.
   const paused = room.paused_at !== null;
+  // The question loads at the start of each phase; the countdown doesn't
+  // need it.
+  const loading = <CenteredMessage title="Quizzle">Loading…</CenteredMessage>;
   let view: ReactNode;
   switch (room.phase) {
     case "countdown":
       view = <CountdownView key={key} progress={progress} paused={paused} />;
       break;
     case "question":
-      view = (
+      view = !question ? (
+        loading
+      ) : (
         <QuestionView
           key={key}
           question={question}
@@ -95,7 +96,9 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
       );
       break;
     case "reveal":
-      view = (
+      view = !question ? (
+        loading
+      ) : (
         <RevealView
           key={key}
           room={room}
