@@ -2,24 +2,69 @@
 
 import { useState, type FormEvent } from "react";
 import type { ScoringMode } from "@/lib/game/scoring";
-import { ANSWER_SECONDS } from "@/lib/game/timing";
+import {
+  ANSWER_TIME_OPTIONS,
+  DEFAULT_ANSWER_TIME,
+  DEFAULT_SCORING_MODE,
+  type AnswerTimeSeconds,
+} from "@/lib/game/solo";
+import { DEFAULT_DIFFICULTY, DIFFICULTIES } from "@/lib/llm/difficulty";
 import { TOPIC_MAX_LENGTH, isValidTopic } from "@/lib/llm/topic";
-import type { Language } from "@/lib/llm/types";
+import {
+  LANGUAGE_NAMES,
+  type Difficulty,
+  type Language,
+} from "@/lib/llm/types";
 import { startQuiz } from "@/lib/supabase/game";
 import type { QuestionsResponse } from "@/app/api/questions/route";
 import type { TopicResponse } from "@/app/api/topic/route";
 
-/** Questions per quiz until the settings come (step 5). */
-const QUESTION_COUNT = 10;
+// The settings the host chooses (see "Settings" in docs/SPEC.md). The first
+// three shape the questions, so they are chosen with the topic; the last
+// two only change how the quiz is played, so they are chosen at Start.
+export type QuizSettings = {
+  difficulty: Difficulty;
+  questionCount: number;
+  language: Language;
+  answerSeconds: AnswerTimeSeconds;
+  scoringMode: ScoringMode;
+};
 
-const SCORING_OPTIONS: { mode: ScoringMode; label: string; hint: string }[] = [
+export const QUESTION_COUNT_MIN = 5;
+export const QUESTION_COUNT_MAX = 30;
+
+/** The defaults from the spec. The language is the host phone's language. */
+export function defaultQuizSettings(): QuizSettings {
+  return {
+    difficulty: DEFAULT_DIFFICULTY,
+    questionCount: 10,
+    language: navigator.language.toLowerCase().startsWith("sv") ? "sv" : "en",
+    answerSeconds: DEFAULT_ANSWER_TIME,
+    scoringMode: DEFAULT_SCORING_MODE,
+  };
+}
+
+const SCORING_OPTIONS: { value: ScoringMode; label: string; hint: string }[] = [
   {
-    mode: "most_correct",
+    value: "most_correct",
     label: "Most correct",
     hint: "Most correct answers wins",
   },
-  { mode: "speed", label: "Speed", hint: "Fast correct answers score more" },
+  {
+    value: "speed",
+    label: "Speed",
+    hint: "Fast correct answers score more",
+  },
 ];
+
+const LANGUAGE_OPTIONS = (Object.keys(LANGUAGE_NAMES) as Language[]).map(
+  (value) => ({ value, label: LANGUAGE_NAMES[value] }),
+);
+
+const ANSWER_TIME_CHOICES = ANSWER_TIME_OPTIONS.map((value) => ({
+  value,
+  label: `${value} s`,
+}));
 
 const QUESTIONS_ERROR_TEXT: Record<
   Exclude<QuestionsResponse, { ok: true }>["error"],
@@ -28,15 +73,10 @@ const QUESTIONS_ERROR_TEXT: Record<
   invalid_request: "Something went wrong. Change the topic and try again.",
   not_host: "Only the host can make questions.",
   too_few_questions:
-    "Too few good questions came out for this topic. Try again or pick a broader topic.",
+    "Too few good questions came out for this topic. Try again, pick a broader topic or an easier level.",
   busy: "The question service is busy. Wait a minute and try again.",
   llm_failed: "The questions could not be made. Try again.",
 };
-
-/** The question language: the host phone's language (see "Settings"). */
-function phoneLanguage(): Language {
-  return navigator.language.toLowerCase().startsWith("sv") ? "sv" : "en";
-}
 
 async function post<T>(url: string, body: unknown): Promise<T | null> {
   try {
@@ -52,30 +92,71 @@ async function post<T>(url: string, body: unknown): Promise<T | null> {
   }
 }
 
+/** A row of buttons where one is chosen. */
+function Choice<T extends string | number>({
+  legend,
+  options,
+  value,
+  onChange,
+  columns,
+}: {
+  legend: string;
+  options: { value: T; label: string; hint?: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  columns: string;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2 text-left">
+      <legend className="mb-2 font-semibold">{legend}</legend>
+      <div className={`grid gap-2 ${columns}`}>
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={value === option.value}
+            onClick={() => onChange(option.value)}
+            className={`flex flex-col gap-1 rounded-xl p-3 text-left ${
+              value === option.value
+                ? "bg-violet-600 text-white"
+                : "bg-foreground/5"
+            }`}
+          >
+            <span className="font-bold">{option.label}</span>
+            {option.hint && (
+              <span className="text-sm opacity-80">{option.hint}</span>
+            )}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 type Topic = { setId: string; title: string; areas: string[] };
 
 type Step =
   | { step: "topic"; error?: string }
   | { step: "checking" }
   | ({ step: "generating" } & Topic)
-  | ({ step: "ready"; questionCount: number } & Topic)
+  | ({ step: "ready"; questionCount: number; requested: number } & Topic)
   | ({ step: "failed"; error: string } & Topic);
 
-// The host's controls between quizzes: a topic, the questions for it, the
-// scoring mode, and Start. The host sees the topic areas, never the
+// The host's controls between quizzes: a topic and the settings, the
+// questions for them, and Start. The host sees the topic areas, never the
 // questions (see "Game flow" in docs/SPEC.md).
 export function QuizSetup({
   playerToken,
-  scoringMode,
-  onScoringModeChange,
+  settings,
+  onSettingsChange,
   topic,
   onTopicChange,
   startLabel,
 }: {
   playerToken: string;
-  scoringMode: ScoringMode;
-  onScoringModeChange: (mode: ScoringMode) => void;
-  /** Kept by the parent, so the next quiz can reuse it. */
+  /** Kept by the parent, so the next quiz starts with the same choices. */
+  settings: QuizSettings;
+  onSettingsChange: (settings: QuizSettings) => void;
   topic: string;
   onTopicChange: (topic: string) => void;
   startLabel: string;
@@ -84,12 +165,18 @@ export function QuizSetup({
   const [starting, setStarting] = useState(false);
   const [startFailed, setStartFailed] = useState(false);
 
+  const change = <K extends keyof QuizSettings>(
+    key: K,
+    value: QuizSettings[K],
+  ) => onSettingsChange({ ...settings, [key]: value });
+
   async function makeQuestions(found: Topic) {
+    const requested = settings.questionCount;
     setState({ step: "generating", ...found });
     const result = await post<QuestionsResponse>("/api/questions", {
       playerToken,
       setId: found.setId,
-      count: QUESTION_COUNT,
+      count: requested,
     });
     if (result?.ok) {
       setState({
@@ -97,6 +184,7 @@ export function QuizSetup({
         ...found,
         setId: result.setId,
         questionCount: result.questionCount,
+        requested,
       });
     } else {
       setState({
@@ -119,7 +207,8 @@ export function QuizSetup({
     const result = await post<TopicResponse>("/api/topic", {
       playerToken,
       topic,
-      language: phoneLanguage(),
+      language: settings.language,
+      difficulty: settings.difficulty,
     });
     if (result?.ok) {
       await makeQuestions(result);
@@ -138,8 +227,8 @@ export function QuizSetup({
     setStartFailed(false);
     try {
       await startQuiz(playerToken, {
-        scoringMode,
-        answerSeconds: ANSWER_SECONDS,
+        scoringMode: settings.scoringMode,
+        answerSeconds: settings.answerSeconds,
         questionSetId,
       });
     } catch (error) {
@@ -154,7 +243,7 @@ export function QuizSetup({
     return (
       <form
         onSubmit={checkTopic}
-        className="flex w-full max-w-sm flex-col gap-3"
+        className="flex w-full max-w-sm flex-col gap-5"
       >
         <label className="flex flex-col gap-2 text-left">
           <span className="font-semibold">Quiz topic</span>
@@ -168,6 +257,40 @@ export function QuizSetup({
             className="rounded-xl border border-foreground/20 bg-transparent px-4 py-3 text-xl"
           />
         </label>
+
+        <fieldset disabled={checking} className="flex flex-col gap-5">
+          <Choice
+            legend="Difficulty"
+            options={DIFFICULTIES}
+            value={settings.difficulty}
+            onChange={(value) => change("difficulty", value)}
+            columns="grid-cols-2"
+          />
+          <label className="flex flex-col gap-2 text-left">
+            <span className="font-semibold">
+              Questions: {settings.questionCount}
+            </span>
+            <input
+              type="range"
+              min={QUESTION_COUNT_MIN}
+              max={QUESTION_COUNT_MAX}
+              step={1}
+              value={settings.questionCount}
+              onChange={(event) =>
+                change("questionCount", Number(event.target.value))
+              }
+              className="accent-violet-600"
+            />
+          </label>
+          <Choice
+            legend="Question language"
+            options={LANGUAGE_OPTIONS}
+            value={settings.language}
+            onChange={(value) => change("language", value)}
+            columns="grid-cols-2"
+          />
+        </fieldset>
+
         {state.step === "topic" && state.error && (
           <p role="alert" className="rounded-xl bg-red-500/15 p-3">
             {state.error}
@@ -184,13 +307,17 @@ export function QuizSetup({
     );
   }
 
+  const difficultyLabel = DIFFICULTIES.find(
+    (difficulty) => difficulty.value === settings.difficulty,
+  )?.label;
   const changeTopic = (
     <button
       type="button"
       onClick={() => setState({ step: "topic" })}
+      disabled={starting}
       className="underline opacity-70"
     >
-      Change topic
+      Change topic or settings
     </button>
   );
 
@@ -198,6 +325,9 @@ export function QuizSetup({
     <div className="flex w-full max-w-sm flex-col gap-4">
       <section className="flex flex-col gap-2 rounded-xl bg-foreground/5 p-4">
         <p className="text-2xl font-bold">{state.title}</p>
+        <p className="text-sm opacity-70">
+          {difficultyLabel} · {LANGUAGE_NAMES[settings.language]}
+        </p>
         <ul className="flex flex-wrap justify-center gap-2">
           {state.areas.map((area) => (
             <li
@@ -212,7 +342,7 @@ export function QuizSetup({
 
       {state.step === "generating" && (
         <p aria-live="polite" className="text-lg">
-          Writing questions… This can take up to a minute.
+          Writing and checking questions… This can take a minute or two.
         </p>
       )}
 
@@ -235,32 +365,24 @@ export function QuizSetup({
       {state.step === "ready" && (
         <>
           <p className="text-lg">
-            {state.questionCount} questions ready, {ANSWER_SECONDS} seconds
-            each.
-            {state.questionCount < QUESTION_COUNT &&
-              " Fewer than asked for: not enough good questions came out."}
+            {state.questionCount} questions ready.
+            {state.questionCount < state.requested &&
+              ` Fewer than the ${state.requested} asked for: not enough good questions came out.`}
           </p>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="mb-2 font-semibold">Scoring</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {SCORING_OPTIONS.map((option) => (
-                <button
-                  key={option.mode}
-                  type="button"
-                  aria-pressed={scoringMode === option.mode}
-                  onClick={() => onScoringModeChange(option.mode)}
-                  className={`flex flex-col gap-1 rounded-xl p-3 text-left ${
-                    scoringMode === option.mode
-                      ? "bg-violet-600 text-white"
-                      : "bg-foreground/5"
-                  }`}
-                >
-                  <span className="font-bold">{option.label}</span>
-                  <span className="text-sm opacity-80">{option.hint}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          <Choice
+            legend="Answer time"
+            options={ANSWER_TIME_CHOICES}
+            value={settings.answerSeconds}
+            onChange={(value) => change("answerSeconds", value)}
+            columns="grid-cols-4"
+          />
+          <Choice
+            legend="Scoring"
+            options={SCORING_OPTIONS}
+            value={settings.scoringMode}
+            onChange={(value) => change("scoringMode", value)}
+            columns="grid-cols-2"
+          />
           {startFailed && (
             <p role="alert" className="rounded-xl bg-red-500/15 p-3">
               Could not start the quiz. Try again.

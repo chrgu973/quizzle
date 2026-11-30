@@ -1,6 +1,7 @@
 import { LlmError } from "@/lib/llm/client";
+import { isDifficulty, questionPlan } from "@/lib/llm/difficulty";
 import { makeQuestions } from "@/lib/llm/make-questions";
-import type { Language, QuestionDifficulty } from "@/lib/llm/types";
+import type { Difficulty, Language } from "@/lib/llm/types";
 import {
   getSupabaseServerClient,
   hostRoomId,
@@ -38,7 +39,7 @@ type QuestionSet = {
   title: string;
   areas: string[];
   language: Language;
-  difficulty: string;
+  difficulty: Difficulty;
 };
 
 export async function POST(request: Request) {
@@ -106,8 +107,10 @@ export async function POST(request: Request) {
       title: set.title,
       areas: set.areas,
       language: set.language,
-      difficulty: set.difficulty as QuestionDifficulty,
-      count,
+      plan: questionPlan(
+        isDifficulty(set.difficulty) ? set.difficulty : "medium",
+        count,
+      ),
     });
   } catch (error) {
     console.error("Question generation failed", error);

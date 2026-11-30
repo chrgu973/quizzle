@@ -5,8 +5,6 @@ import { AnswerOption } from "@/components/answer-option";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { useWakeLock } from "@/components/use-wake-lock";
 import { OPTION_LABELS } from "@/lib/game/questions";
-import type { ScoringMode } from "@/lib/game/scoring";
-import { DEFAULT_SCORING_MODE } from "@/lib/game/solo";
 import {
   getMyAnswer,
   pauseGame,
@@ -17,7 +15,7 @@ import {
 } from "@/lib/supabase/game";
 import type { Player, RoomState } from "@/lib/supabase/lobby";
 import { useCurrentQuestion } from "@/lib/supabase/use-current-question";
-import { QuizSetup } from "./quiz-setup";
+import { QuizSetup, defaultQuizSettings } from "./quiz-setup";
 
 const ANSWER_ERROR_TEXT: Record<AnswerError, string> = {
   question_not_open: "Time's up.",
@@ -52,8 +50,7 @@ export function PlayerGame({
 }) {
   const [answer, setAnswer] = useState<MyAnswer | null>(null);
   // Kept here so the host's choice stays the same for the next quiz.
-  const [scoringMode, setScoringMode] =
-    useState<ScoringMode>(DEFAULT_SCORING_MODE);
+  const [settings, setSettings] = useState(defaultQuizSettings);
   // The last topic, so "Start next quiz" can reuse it.
   const [topic, setTopic] = useState("");
 
@@ -108,8 +105,8 @@ export function PlayerGame({
       // A fresh setup for each quiz: the last set has been played.
       key={room.quiz_number}
       playerToken={playerToken}
-      scoringMode={scoringMode}
-      onScoringModeChange={setScoringMode}
+      settings={settings}
+      onSettingsChange={setSettings}
       topic={topic}
       onTopicChange={setTopic}
       startLabel={room.phase === "results" ? "Start next quiz" : "Start"}

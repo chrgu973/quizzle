@@ -16,7 +16,8 @@ import {
   topicCheckMessages,
   type TopicCheck,
 } from "./topic";
-import type { Language, QuestionDifficulty } from "./types";
+import type { QuestionPlan } from "./difficulty";
+import type { Language } from "./types";
 import { VERIFY_SCHEMA, judgeVerification, verifyMessages } from "./verify";
 
 // The question pipeline (see "Questions" in docs/SPEC.md).
@@ -96,8 +97,11 @@ export type MadeSet = {
 /**
  * Steps 2–5: generates twice as many questions as needed, keeps those that
  * pass the format check, shuffles their options, and keeps those the
- * verifier confirms. If fewer than `count` are left, the quiz gets fewer
+ * verifier confirms. If fewer than planned are left, the quiz gets fewer
  * questions (at least MIN_QUESTIONS).
+ *
+ * The plan says how many questions of each difficulty, in playing order
+ * (Rising: easy, then medium, then hard).
  *
  * The options are shuffled before the verifier sees them, so their order
  * gives nothing away (the generator writes the correct answer first).
@@ -106,8 +110,7 @@ export async function makeQuestions(input: {
   title: string;
   areas: readonly string[];
   language: Language;
-  difficulty: QuestionDifficulty;
-  count: number;
+  plan: QuestionPlan;
 }): Promise<MadeSet> {
   const stats: MadeSet["stats"] = {
     ...emptyStats(),
@@ -124,9 +127,8 @@ export async function makeQuestions(input: {
     }
   };
   const started = Date.now();
-  const target = input.count * 2;
-  // One more batch than needed, for questions that fail the format check.
-  const maxBatches = Math.ceil(target / BATCH_SIZE) + 1;
+  const total = input.plan.reduce((sum, level) => sum + level.count, 0);
+  // Every question made so far, so new ones are different.
   const drafts: DraftQuestion[] = [];
   const verified: MadeQuestion[] = [];
   const verifying: Promise<void>[] = [];
@@ -157,51 +159,73 @@ export async function makeQuestions(input: {
     );
   }
 
-  for (let batch = 0; batch < maxBatches && drafts.length < target; batch++) {
-    const ask = Math.min(BATCH_SIZE, target - drafts.length);
-    let data: unknown;
-    try {
-      const answer = await chatJson({
-        role: "generator",
-        messages: generationMessages({
-          ...input,
-          count: ask,
-          avoid: drafts.map((question) => question.text),
-        }),
-        schemaName: "quiz_questions",
-        schema: QUESTIONS_SCHEMA,
-        maxTokens: 6000,
-      });
-      addUsage(stats, answer.usage);
-      data = answer.data;
-    } catch (error) {
-      // With enough questions already, play with those.
-      if (drafts.length >= input.count) break;
-      await Promise.all(verifying);
-      throw error;
-    }
-    stats.asked += ask;
+  try {
+    for (const level of input.plan) {
+      if (level.count === 0) continue;
+      const target = level.count * 2;
+      // One more batch than needed, for questions that fail the format check.
+      const maxBatches = Math.ceil(target / BATCH_SIZE) + 1;
+      let made = 0;
 
-    const checked = checkFormat(
-      data,
-      input.difficulty,
-      drafts.map((question) => question.text),
-    );
-    stats.generated += checked.passed.length + checked.dropped.length;
-    drop(checked.dropped);
-    drafts.push(...checked.passed);
-    if (checked.passed.length > 0) {
-      verifying.push(
-        verify(checked.passed.map((draft) => shuffleOptions(draft))),
-      );
+      for (let batch = 0; batch < maxBatches && made < target; batch++) {
+        const ask = Math.min(BATCH_SIZE, target - made);
+        let data: unknown;
+        try {
+          const answer = await chatJson({
+            role: "generator",
+            messages: generationMessages({
+              title: input.title,
+              areas: input.areas,
+              language: input.language,
+              difficulty: level.difficulty,
+              count: ask,
+              avoid: drafts.map((question) => question.text),
+            }),
+            schemaName: "quiz_questions",
+            schema: QUESTIONS_SCHEMA,
+            maxTokens: 6000,
+          });
+          addUsage(stats, answer.usage);
+          data = answer.data;
+        } catch (error) {
+          // With enough questions of this level already, play with those.
+          if (made >= level.count) break;
+          throw error;
+        }
+        stats.asked += ask;
+
+        const checked = checkFormat(
+          data,
+          level.difficulty,
+          drafts.map((question) => question.text),
+        );
+        stats.generated += checked.passed.length + checked.dropped.length;
+        drop(checked.dropped);
+        drafts.push(...checked.passed);
+        made += checked.passed.length;
+        if (checked.passed.length > 0) {
+          verifying.push(
+            verify(checked.passed.map((draft) => shuffleOptions(draft))),
+          );
+        }
+      }
     }
+  } finally {
+    await Promise.all(verifying);
   }
-  await Promise.all(verifying);
   stats.passedFormat = drafts.length;
   stats.verified = verified.length;
   stats.ms = Date.now() - started;
 
-  if (verified.length < MIN_QUESTIONS) {
+  // Each level: a random selection in random order, so the areas are
+  // mixed. The levels stay in the plan's order.
+  const questions = input.plan.flatMap((level) =>
+    shuffled(
+      verified.filter((question) => question.difficulty === level.difficulty),
+    ).slice(0, level.count),
+  );
+
+  if (questions.length < Math.min(MIN_QUESTIONS, total)) {
     // If the verifier itself failed, say why (for example its rate limit).
     if (verifierError instanceof LlmError) throw verifierError;
     if (verifierError) {
@@ -209,12 +233,10 @@ export async function makeQuestions(input: {
     }
     throw new LlmError(
       "too_few_questions",
-      `Only ${verified.length} questions passed the checks`,
+      `Only ${questions.length} questions passed the checks`,
     );
   }
-
-  // A random selection in random order, so the areas are mixed.
-  return { questions: shuffled(verified).slice(0, input.count), stats };
+  return { questions, stats };
 }
 
 function shuffled<T>(list: readonly T[]): T[] {

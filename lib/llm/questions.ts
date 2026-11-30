@@ -93,6 +93,7 @@ export function generationMessages(input: {
         "- Spread the questions over the areas, and make each question about something different.",
         "",
         `Difficulty: ${DIFFICULTY_DESCRIPTIONS[input.difficulty]}`,
+        "The difficulty is relative to the topic: an easy question about quantum physics is still about quantum physics.",
         "",
         "For each question give: text, correct_answer, wrong_answers (exactly 3), and area (one of the given areas, written exactly as given).",
         "Answer with JSON only.",
