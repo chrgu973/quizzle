@@ -1,29 +1,20 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { PlayerAvatar } from "@/components/player-avatar";
-import { QUESTIONS } from "@/lib/game/questions";
-import {
-  countedQuestions,
-  rankPlayers,
-  type PlayerResult,
-} from "@/lib/game/scoring";
-import {
-  getAnswers,
-  getVoidedQuestions,
-  type Answer,
-  type Quiz,
-} from "@/lib/supabase/game";
+import { findAwards } from "@/lib/game/awards";
+import { rankGameNight } from "@/lib/game/game-night";
+import { countedQuestions, rankPlayers } from "@/lib/game/scoring";
+import { getGameNight, type Quiz } from "@/lib/supabase/game";
 import type { Player, RoomState } from "@/lib/supabase/lobby";
+import { quizInputs } from "./game-night-data";
+import { AwardsPanel, GameNightPanel, QuizLeaderboard } from "./results-panels";
 
-const SCORING_LABELS = { most_correct: "Most correct", speed: "Speed" };
+/** How long each panel stays on screen before the next one. */
+const PANEL_SECONDS = 10;
 
-function formatSeconds(ms: number): string {
-  return `${(ms / 1000).toFixed(1)} s`;
-}
-
-// The shared screen after the last question: the final leaderboard. Joining
-// is open again, and the host can start the next quiz.
+// The shared screen after the last question. It rotates between this quiz's
+// results, its awards and (from the second quiz on) the game night
+// leaderboard. Joining is open again, and the host can start the next quiz.
 export function ResultsView({
   room,
   quiz,
@@ -31,24 +22,23 @@ export function ResultsView({
 }: {
   room: RoomState;
   quiz: Quiz;
+  /** Everyone in the room. */
   players: Player[];
 }) {
-  const [loaded, setLoaded] = useState<
-    { answers: Answer[]; voided: number[] } | "loading" | "error"
+  const [gameNight, setGameNight] = useState<
+    Awaited<ReturnType<typeof getGameNight>> | "loading" | "error"
   >("loading");
+  const [panelIndex, setPanelIndex] = useState(0);
 
   useEffect(() => {
     let active = true;
-    Promise.all([
-      getAnswers(room.id, quiz.quiz_number),
-      getVoidedQuestions(room.id, quiz.quiz_number),
-    ]).then(
-      ([answers, voided]) => {
-        if (active) setLoaded({ answers, voided });
+    getGameNight(room.id).then(
+      (loaded) => {
+        if (active) setGameNight(loaded);
       },
       (error: unknown) => {
-        console.error("Could not load the answers", error);
-        if (active) setLoaded("error");
+        console.error("Could not load the results", error);
+        if (active) setGameNight("error");
       },
     );
     return () => {
@@ -56,61 +46,77 @@ export function ResultsView({
     };
   }, [room.id, quiz.quiz_number]);
 
-  if (loaded === "loading") {
+  useEffect(() => {
+    const timer = setInterval(
+      () => setPanelIndex((index) => index + 1),
+      PANEL_SECONDS * 1000,
+    );
+    return () => clearInterval(timer);
+  }, []);
+
+  if (gameNight === "loading") {
     return <main className="flex-1" />;
   }
 
-  const voided = loaded === "error" ? [] : loaded.voided;
-  // Voided questions count for nobody, so "7/9 correct" if one was voided.
-  const counted = countedQuestions(quiz.question_count, voided);
-  const ranked =
-    loaded === "error"
-      ? null
-      : rankPlayers({
-          scoringMode: quiz.scoring_mode,
-          answerSeconds: quiz.answer_seconds,
-          correctOptions: QUESTIONS.slice(0, quiz.question_count).map(
-            (question) => question.correct,
-          ),
-          playerIds: players.map((player) => player.id),
-          answers: loaded.answers.map((answer) => ({
-            playerId: answer.player_id,
-            questionNumber: answer.question_number,
-            option: answer.option,
-            elapsedMs: answer.elapsed_ms,
-          })),
-          voidedQuestions: voided,
-        });
   const playersById = new Map(players.map((player) => [player.id, player]));
+  const quizzes = gameNight === "error" ? [] : quizInputs(gameNight, players);
+  const current = quizzes.find(
+    (input) => input.quiz.quiz_number === quiz.quiz_number,
+  );
+
+  const panels = [];
+  if (current) {
+    panels.push(
+      <QuizLeaderboard
+        key="results"
+        quiz={quiz}
+        ranked={rankPlayers(current)}
+        counted={countedQuestions(
+          quiz.question_count,
+          current.voidedQuestions ?? [],
+        )}
+        playersById={playersById}
+      />,
+    );
+    const awards = findAwards(current);
+    if (awards.length > 0) {
+      panels.push(
+        <AwardsPanel key="awards" awards={awards} playersById={playersById} />,
+      );
+    }
+  }
+  if (quizzes.length >= 2) {
+    panels.push(
+      <GameNightPanel
+        key="game-night"
+        ranked={rankGameNight(quizzes)}
+        quizCount={quizzes.length}
+        playersById={playersById}
+      />,
+    );
+  }
+
+  const shown = panels.length > 0 ? panelIndex % panels.length : 0;
 
   return (
-    <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-8 p-10">
-      <header className="flex items-end justify-between gap-6">
-        <h1 className="text-6xl font-black">Results</h1>
-        <p className="text-xl opacity-70">
-          {SCORING_LABELS[quiz.scoring_mode]} · {quiz.question_count} questions
-          {counted < quiz.question_count &&
-            ` (${quiz.question_count - counted} voided)`}
-        </p>
-      </header>
-
-      {ranked === null ? (
-        <p className="text-xl">Could not load the answers.</p>
+    <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-8 p-10">
+      {panels.length === 0 ? (
+        <p className="text-xl">Could not load the results.</p>
       ) : (
-        <ol className="flex flex-col gap-3">
-          {ranked.map((result) => {
-            const player = playersById.get(result.playerId);
-            return player ? (
-              <ResultRow
-                key={result.playerId}
-                result={result}
-                player={player}
-                quiz={quiz}
-                counted={counted}
-              />
-            ) : null;
-          })}
-        </ol>
+        panels[shown]
+      )}
+
+      {panels.length > 1 && (
+        <div className="flex justify-center gap-2" aria-hidden="true">
+          {panels.map((panel, index) => (
+            <span
+              key={panel.key}
+              className={`size-3 rounded-full ${
+                index === shown ? "bg-violet-600" : "bg-foreground/20"
+              }`}
+            />
+          ))}
+        </div>
       )}
 
       <p className="mt-auto text-center text-xl opacity-70">
@@ -119,41 +125,5 @@ export function ResultsView({
         it from their phone.
       </p>
     </main>
-  );
-}
-
-function ResultRow({
-  result,
-  player,
-  quiz,
-  counted,
-}: {
-  result: PlayerResult;
-  player: Player;
-  quiz: Quiz;
-  /** Questions that count (not voided). */
-  counted: number;
-}) {
-  const winner = result.place === 1;
-  return (
-    <li
-      className={`flex items-center gap-6 rounded-2xl px-6 py-4 text-2xl ${
-        winner ? "bg-violet-600 text-white" : "bg-foreground/5"
-      }`}
-    >
-      <span className="w-12 text-right text-4xl font-black tabular-nums">
-        {result.place}
-      </span>
-      <PlayerAvatar avatar={player.avatar} className="text-5xl" />
-      <span className="flex-1 truncate font-bold">{player.nickname}</span>
-      <span className="tabular-nums">
-        {result.correctCount}/{counted} correct
-      </span>
-      <span className="w-40 text-right font-bold tabular-nums">
-        {quiz.scoring_mode === "speed"
-          ? `${result.points.toLocaleString("en")} pts`
-          : formatSeconds(result.correctTimeMs)}
-      </span>
-    </li>
   );
 }
