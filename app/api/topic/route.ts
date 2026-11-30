@@ -1,4 +1,5 @@
 import { LlmError } from "@/lib/llm/client";
+import { isDifficulty } from "@/lib/llm/difficulty";
 import { checkTopic } from "@/lib/llm/make-questions";
 import { isValidTopic, normalizeTopic } from "@/lib/llm/topic";
 import type { Language } from "@/lib/llm/types";
@@ -27,13 +28,16 @@ export async function POST(request: Request) {
     playerToken?: unknown;
     topic?: unknown;
     language?: unknown;
+    difficulty?: unknown;
   } | null;
   const topic = typeof body?.topic === "string" ? body.topic : "";
   const language: Language | null =
     body?.language === "en" || body?.language === "sv" ? body.language : null;
+  const difficulty = isDifficulty(body?.difficulty) ? body.difficulty : null;
   if (
     !isValidTopic(topic) ||
     !language ||
+    !difficulty ||
     typeof body?.playerToken !== "string"
   ) {
     return reply({ ok: false, error: "invalid_request" }, 400);
@@ -74,7 +78,7 @@ export async function POST(request: Request) {
       title: check.title,
       areas: check.areas,
       language,
-      difficulty: "medium",
+      difficulty,
     })
     .select("id")
     .single<{ id: string }>();
