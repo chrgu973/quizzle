@@ -16,7 +16,8 @@ A live quiz for a group in the same room or on a video call. A shared screen (TV
 - Joining is closed during a quiz and open between quizzes.
 - **Quick start:** type a topic, use all defaults. **Custom game:** opens the settings.
 - The host sees the topic areas, never the questions, and can generate a new set.
-- Each question: 3 s countdown, answer time, then a reveal of about 5 s. The game moves on by itself; the host can pause.
+- Each question: 3 s countdown, answer time, then a reveal of about 3 s. The game moves on by itself; the host can pause.
+- A question ends early as soon as every player in the quiz has answered.
 - The host can void a question.
 - A phone that loses its connection rejoins with the same nickname.
 - The UI is in English only.
