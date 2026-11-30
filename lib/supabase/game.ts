@@ -153,6 +153,28 @@ export async function getAnswers(
   return data;
 }
 
+/**
+ * The option this player chose for one question, or null if they have not
+ * answered it. Used to show the answer again after a reload.
+ */
+export async function getMyAnswer(
+  roomId: string,
+  quizNumber: number,
+  questionNumber: number,
+  playerId: string,
+): Promise<number | null> {
+  const { data, error } = await getSupabaseBrowserClient()
+    .from("answers")
+    .select("option")
+    .eq("room_id", roomId)
+    .eq("quiz_number", quizNumber)
+    .eq("question_number", questionNumber)
+    .eq("player_id", playerId)
+    .maybeSingle<{ option: number }>();
+  if (error) throw error;
+  return data?.option ?? null;
+}
+
 /** The question numbers the host voided in one quiz. */
 export async function getVoidedQuestions(
   roomId: string,

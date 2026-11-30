@@ -20,6 +20,20 @@ export function useLiveRoom(code: string): LiveRoom {
       if (active) setLoaded("error");
     }
 
+    // A phone that slept or was in the background may have missed changes
+    // while its live connection was down. Catch up when it is back.
+    function catchUp() {
+      if (document.visibilityState !== "visible") return;
+      // On failure, keep what is shown: the live connection retries by itself.
+      getRoom(code).then(
+        (latest) => {
+          if (active && latest) setLoaded(latest);
+        },
+        (error: unknown) => console.error("Could not catch up", error),
+      );
+    }
+    document.addEventListener("visibilitychange", catchUp);
+
     getRoom(code).then((room) => {
       if (!active) return;
       if (!room) {
@@ -41,13 +55,13 @@ export function useLiveRoom(code: string): LiveRoom {
               if (active && latest) setLoaded(latest);
             }, fail);
           },
-          onError: () => fail("Live connection failed"),
         },
       );
     }, fail);
 
     return () => {
       active = false;
+      document.removeEventListener("visibilitychange", catchUp);
       unsubscribe();
     };
   }, [code]);

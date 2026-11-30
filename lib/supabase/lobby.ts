@@ -138,6 +138,53 @@ export function loadScreenToken(code: string): string | null {
   return sessionStorage.getItem(screenTokenKey(code));
 }
 
+/** What a phone remembers about the player it joined as. */
+export type SavedPlayer = {
+  roomId: string;
+  playerId: string;
+  playerToken: string;
+};
+
+// The player is saved in two places. sessionStorage belongs to this browser
+// tab, so a reload rejoins without asking. localStorage is shared by all tabs
+// and survives closing the tab, so a new tab on the same phone can offer to
+// continue as that player (and someone testing with several tabs can still
+// join as someone else).
+const playerKey = (code: string) => `quizzle:player:${code}`;
+
+export function savePlayer(code: string, saved: SavedPlayer): void {
+  const value = JSON.stringify(saved);
+  sessionStorage.setItem(playerKey(code), value);
+  localStorage.setItem(playerKey(code), value);
+}
+
+function readSavedPlayer(storage: Storage, code: string): SavedPlayer | null {
+  try {
+    const value: unknown = JSON.parse(storage.getItem(playerKey(code)) ?? "");
+    const saved = value as Partial<SavedPlayer> | null;
+    return typeof saved?.roomId === "string" &&
+      typeof saved.playerId === "string" &&
+      typeof saved.playerToken === "string"
+      ? (saved as SavedPlayer)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The player this phone joined the room as, if any. sameTab tells whether
+ * it was this browser tab.
+ */
+export function loadSavedPlayer(
+  code: string,
+): (SavedPlayer & { sameTab: boolean }) | null {
+  const inTab = readSavedPlayer(sessionStorage, code);
+  if (inTab) return { ...inTab, sameTab: true };
+  const onPhone = readSavedPlayer(localStorage, code);
+  return onPhone ? { ...onPhone, sameTab: false } : null;
+}
+
 // Live updates -----------------------------------------------------------------
 
 export type SubscriptionHandlers = {
@@ -146,7 +193,6 @@ export type SubscriptionHandlers = {
    * the moment to load what is already there, so nothing is missed.
    */
   onSubscribed: () => void;
-  onError: () => void;
 };
 
 // Gives every channel a unique name. supabase-js reuses a channel with the
@@ -174,8 +220,11 @@ function listen<Row>(
     )
     .subscribe((status) => {
       if (status === "SUBSCRIBED") handlers.onSubscribed();
+      // The connection dropped, for example while the tab was in the
+      // background. supabase-js reconnects by itself, and onSubscribed runs
+      // again when it is back, so this is only a warning.
       if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-        handlers.onError();
+        console.warn(`Live connection lost (${status}), reconnecting`);
       }
     });
 

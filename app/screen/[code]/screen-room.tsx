@@ -3,6 +3,7 @@
 import { use, useState, type ReactNode } from "react";
 import { browser } from "react-dom";
 import { CenteredMessage } from "@/components/centered-message";
+import { useWakeLock } from "@/components/use-wake-lock";
 import { getQuestion } from "@/lib/game/questions";
 import { normalizeRoomCode } from "@/lib/game/room";
 import { loadScreenToken } from "@/lib/supabase/lobby";
@@ -27,6 +28,7 @@ export function ScreenRoom({ params }: { params: Promise<{ code: string }> }) {
   const { players, status } = useRoomPlayers(roomState);
   const quiz = useQuiz(roomState?.id ?? null, roomState?.quiz_number ?? 0);
   useGameClock(roomState, quiz, screenToken);
+  useWakeLock();
 
   if (room === "not_found") {
     return <CenteredMessage title="Room not found" />;

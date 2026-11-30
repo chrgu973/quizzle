@@ -1,8 +1,9 @@
 "use client";
 
-import { use, useState, type FormEvent } from "react";
+import { use, useEffect, useState, type FormEvent } from "react";
 import { browser } from "react-dom";
 import { CenteredMessage } from "@/components/centered-message";
+import { PlayerAvatar } from "@/components/player-avatar";
 import { AVATARS } from "@/lib/game/avatars";
 import {
   NICKNAME_MAX_LENGTH,
@@ -10,7 +11,14 @@ import {
   normalizeNickname,
   normalizeRoomCode,
 } from "@/lib/game/room";
-import { joinRoom, type JoinError, type Player } from "@/lib/supabase/lobby";
+import {
+  getPlayers,
+  joinRoom,
+  loadSavedPlayer,
+  savePlayer,
+  type JoinError,
+  type Player,
+} from "@/lib/supabase/lobby";
 import { useLiveRoom } from "@/lib/supabase/use-live-room";
 import { PlayerGame } from "./player-game";
 
@@ -37,10 +45,12 @@ function readHostToken(): string | null {
   return looksValid ? token : null;
 }
 
-// A phone joining a room: nickname and avatar, then the game.
+// A phone joining a room: nickname and avatar, then the game. A phone that
+// joined before (for example before a reload or a lost connection) comes back
+// as the same player, also while a quiz is running.
 export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
   const code = normalizeRoomCode(use(params).code);
-  use(browser("Reads the host link from the address bar."));
+  use(browser("Reads the host link and the saved player."));
 
   const [hostToken, setHostToken] = useState(readHostToken);
   const room = useLiveRoom(code);
@@ -53,6 +63,53 @@ export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
     player: Player;
     playerToken: string;
   } | null>(null);
+
+  // The player this phone joined as before, if it is in this room.
+  const [saved, setSaved] = useState(() => loadSavedPlayer(code));
+  const roomId = typeof room === "object" ? room.id : null;
+  const savedHere = saved && saved.roomId === roomId ? saved : null;
+  const savedPlayerId = savedHere?.playerId;
+  const [found, setFound] = useState<{
+    playerId: string;
+    player: Player | null;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!roomId || !savedPlayerId) return;
+    let active = true;
+    getPlayers(roomId).then(
+      (players) => {
+        if (!active) return;
+        const player = players.find((p) => p.id === savedPlayerId) ?? null;
+        setFound({ playerId: savedPlayerId, player });
+      },
+      (error: unknown) => {
+        console.error("Could not look up the saved player", error);
+        if (active) setFound({ playerId: savedPlayerId, player: null });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [roomId, savedPlayerId]);
+
+  const checkingSaved = savedHere !== null && found?.playerId !== savedPlayerId;
+  const savedPlayer =
+    savedHere && found?.playerId === savedPlayerId
+      ? (found?.player ?? null)
+      : null;
+  // A reload in the same browser tab rejoins without asking.
+  const current =
+    joined ??
+    (savedHere?.sameTab && savedPlayer
+      ? { player: savedPlayer, playerToken: savedHere.playerToken }
+      : null);
+
+  function continueAsSaved() {
+    if (!savedHere || !savedPlayer) return;
+    savePlayer(code, savedHere);
+    setJoined({ player: savedPlayer, playerToken: savedHere.playerToken });
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -72,6 +129,11 @@ export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
     setSubmitting(false);
 
     if (result.ok) {
+      savePlayer(code, {
+        roomId: result.player.room_id,
+        playerId: result.player.id,
+        playerToken: result.playerToken,
+      });
       setJoined({ player: result.player, playerToken: result.playerToken });
       return;
     }
@@ -84,7 +146,7 @@ export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
     setError(ERROR_TEXT[result.error]);
   }
 
-  if (room === "loading") {
+  if (room === "loading" || (checkingSaved && !current)) {
     return <CenteredMessage title="Quizzle">Loading…</CenteredMessage>;
   }
   if (room === "not_found") {
@@ -102,13 +164,40 @@ export function JoinScreen({ params }: { params: Promise<{ code: string }> }) {
     );
   }
 
-  if (joined) {
+  if (current) {
     return (
       <PlayerGame
         room={room}
-        player={joined.player}
-        playerToken={joined.playerToken}
+        player={current.player}
+        playerToken={current.playerToken}
       />
+    );
+  }
+
+  // This phone joined before, in another tab or before the tab was closed.
+  if (savedPlayer) {
+    return (
+      <main className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center gap-6 p-6 text-center">
+        <p className="text-sm uppercase tracking-widest opacity-60">
+          Room {code}
+        </p>
+        <h1 className="text-3xl font-bold">Welcome back!</h1>
+        <PlayerAvatar avatar={savedPlayer.avatar} className="text-7xl" />
+        <button
+          type="button"
+          onClick={continueAsSaved}
+          className="w-full rounded-xl bg-violet-600 py-4 text-xl font-bold text-white"
+        >
+          Continue as {savedPlayer.nickname}
+        </button>
+        <button
+          type="button"
+          onClick={() => setSaved(null)}
+          className="underline opacity-70"
+        >
+          Join as someone else
+        </button>
+      </main>
     );
   }
 
