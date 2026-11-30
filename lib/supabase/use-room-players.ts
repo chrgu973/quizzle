@@ -58,9 +58,6 @@ export function useRoomPlayers(room: Room | null): {
             },
           );
         },
-        onError: () => {
-          if (active) setStatus("error");
-        },
       },
     );
 

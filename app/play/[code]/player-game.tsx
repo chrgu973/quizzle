@@ -1,14 +1,16 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AnswerOption } from "@/components/answer-option";
 import { CenteredMessage } from "@/components/centered-message";
 import { PlayerAvatar } from "@/components/player-avatar";
+import { useWakeLock } from "@/components/use-wake-lock";
 import { OPTION_LABELS, QUESTIONS, getQuestion } from "@/lib/game/questions";
 import type { ScoringMode } from "@/lib/game/scoring";
 import { DEFAULT_SCORING_MODE } from "@/lib/game/solo";
 import { ANSWER_SECONDS } from "@/lib/game/timing";
 import {
+  getMyAnswer,
   pauseGame,
   resumeGame,
   startQuiz,
@@ -54,12 +56,38 @@ export function PlayerGame({
   const [scoringMode, setScoringMode] =
     useState<ScoringMode>(DEFAULT_SCORING_MODE);
 
+  useWakeLock();
+
   // Only the answer to the current question counts.
-  const myAnswer = answer?.key === questionKey(room) ? answer : null;
+  const key = questionKey(room);
+  const myAnswer = answer?.key === key ? answer : null;
+
+  // After a reload, show the answer this phone already gave to the current
+  // question, so the player can't (and doesn't try to) answer twice.
+  const answering = room.phase === "question" || room.phase === "reveal";
+  const { id: roomId, quiz_number: quizNumber } = room;
+  const questionNumber = room.question_number;
+  useEffect(() => {
+    if (!answering) return;
+    let active = true;
+    getMyAnswer(roomId, quizNumber, questionNumber, player.id).then(
+      (option) => {
+        if (!active || option === null) return;
+        setAnswer((current) =>
+          current?.key === key && current.status !== "failed"
+            ? current
+            : { key, option, status: "saved" },
+        );
+      },
+      (error: unknown) => console.error("Could not load your answer", error),
+    );
+    return () => {
+      active = false;
+    };
+  }, [answering, roomId, quizNumber, questionNumber, player.id, key]);
   const question = getQuestion(room.question_number);
 
   async function choose(option: number) {
-    const key = questionKey(room);
     setAnswer({ key, option, status: "sending" });
     const result = await submitAnswer(playerToken, option);
     setAnswer(
