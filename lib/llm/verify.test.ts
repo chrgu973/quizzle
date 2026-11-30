@@ -25,6 +25,12 @@ describe("verifyMessages", () => {
     });
     expect(user.content).not.toContain("correct");
   });
+
+  it("keeps 1 for absurd options, so clearly wrong easy options pass", () => {
+    const [system] = verifyMessages([question(0)]);
+    expect(system.content).toContain("1 = absurd");
+    expect(system.content).toContain("rate those 2, not 1");
+  });
 });
 
 describe("judgeVerification", () => {

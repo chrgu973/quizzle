@@ -53,6 +53,9 @@ function addUsage(stats: CallStats, usage: LlmUsage): void {
     cost === null || stats.costUsd === null ? null : stats.costUsd + cost;
 }
 
+/** The most tokens the topic check may answer with (its answer is short). */
+const TOPIC_MAX_TOKENS = 1000;
+
 /** Step 1: the topic check. */
 export async function checkTopic(
   topic: string,
@@ -65,7 +68,7 @@ export async function checkTopic(
     messages: topicCheckMessages(topic, language),
     schemaName: "topic_check",
     schema: TOPIC_CHECK_SCHEMA,
-    maxTokens: 2000,
+    maxTokens: TOPIC_MAX_TOKENS,
   });
   addUsage(stats, usage);
   stats.ms = Date.now() - started;
@@ -77,6 +80,13 @@ export async function checkTopic(
 
 /** Questions asked for in one call. Keeps each call within the rate limit. */
 const BATCH_SIZE = 10;
+/**
+ * The most tokens one call may answer with, reasoning included. Rate limits
+ * like Groq's (about 8,000 tokens per minute on the free tier) can count
+ * this whole amount while the call runs, so it is kept low. In our first
+ * tests a batch of 10 used about 700 tokens to write and 1,300 to verify.
+ */
+const BATCH_MAX_TOKENS = 3000;
 /** The fewest questions a quiz can have (the database requires 5–30). */
 export const MIN_QUESTIONS = 5;
 
@@ -137,15 +147,17 @@ export async function makeQuestions(input: {
   // The verifier uses another model, with its own rate limit, so it checks
   // each batch while the generator writes the next one.
   function verify(batch: MadeQuestion[]): Promise<void> {
+    const verifyStarted = Date.now();
     return chatJson({
       role: "verifier",
       messages: verifyMessages(batch),
       schemaName: "verification",
       schema: VERIFY_SCHEMA,
-      maxTokens: 6000,
+      maxTokens: BATCH_MAX_TOKENS,
     }).then(
       ({ data, usage }) => {
         addUsage(stats.verifier, usage);
+        stats.verifier.ms += Date.now() - verifyStarted;
         const result = judgeVerification(batch, data);
         verified.push(...result.passed);
         drop(result.dropped);
@@ -183,7 +195,7 @@ export async function makeQuestions(input: {
             }),
             schemaName: "quiz_questions",
             schema: QUESTIONS_SCHEMA,
-            maxTokens: 6000,
+            maxTokens: BATCH_MAX_TOKENS,
           });
           addUsage(stats, answer.usage);
           data = answer.data;
