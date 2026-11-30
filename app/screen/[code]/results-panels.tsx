@@ -3,7 +3,6 @@ import { PlayerAvatar } from "@/components/player-avatar";
 import type { Award } from "@/lib/game/awards";
 import type { GameNightResult } from "@/lib/game/game-night";
 import { PLACEMENT_POINTS, placementPoints } from "@/lib/game/game-night";
-import { getQuestion } from "@/lib/game/questions";
 import type { PlayerResult } from "@/lib/game/scoring";
 import type { Quiz } from "@/lib/supabase/game";
 import type { Player } from "@/lib/supabase/lobby";
@@ -165,9 +164,12 @@ function AwardCard({
 export function AwardsPanel({
   awards,
   playersById,
+  questionText,
 }: {
   awards: Award[];
   playersById: Map<string, Player>;
+  /** The text of a question in this quiz, by question number. */
+  questionText: (questionNumber: number) => string | undefined;
 }) {
   return (
     <Panel title="Awards">
@@ -204,7 +206,7 @@ export function AwardsPanel({
                   title="Most missed question"
                   wide
                   winner={
-                    getQuestion(award.questionNumber)?.text ??
+                    questionText(award.questionNumber) ??
                     `Question ${award.questionNumber + 1}`
                   }
                   detail={`${award.missed} of ${award.players} missed it`}

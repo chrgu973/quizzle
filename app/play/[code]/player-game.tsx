@@ -2,23 +2,22 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { AnswerOption } from "@/components/answer-option";
-import { CenteredMessage } from "@/components/centered-message";
 import { PlayerAvatar } from "@/components/player-avatar";
 import { useWakeLock } from "@/components/use-wake-lock";
-import { OPTION_LABELS, QUESTIONS, getQuestion } from "@/lib/game/questions";
+import { OPTION_LABELS } from "@/lib/game/questions";
 import type { ScoringMode } from "@/lib/game/scoring";
 import { DEFAULT_SCORING_MODE } from "@/lib/game/solo";
-import { ANSWER_SECONDS } from "@/lib/game/timing";
 import {
   getMyAnswer,
   pauseGame,
   resumeGame,
-  startQuiz,
   submitAnswer,
   voidQuestion,
   type AnswerError,
 } from "@/lib/supabase/game";
 import type { Player, RoomState } from "@/lib/supabase/lobby";
+import { useCurrentQuestion } from "@/lib/supabase/use-current-question";
+import { QuizSetup } from "./quiz-setup";
 
 const ANSWER_ERROR_TEXT: Record<AnswerError, string> = {
   question_not_open: "Time's up.",
@@ -55,6 +54,8 @@ export function PlayerGame({
   // Kept here so the host's choice stays the same for the next quiz.
   const [scoringMode, setScoringMode] =
     useState<ScoringMode>(DEFAULT_SCORING_MODE);
+  // The last topic, so "Start next quiz" can reuse it.
+  const [topic, setTopic] = useState("");
 
   useWakeLock();
 
@@ -85,7 +86,7 @@ export function PlayerGame({
       active = false;
     };
   }, [answering, roomId, quizNumber, questionNumber, player.id, key]);
-  const question = getQuestion(room.question_number);
+  const question = useCurrentQuestion(room);
 
   async function choose(option: number) {
     setAnswer({ key, option, status: "sending" });
@@ -103,11 +104,15 @@ export function PlayerGame({
   }
 
   const hostControls = player.is_host && (
-    <StartControls
+    <QuizSetup
+      // A fresh setup for each quiz: the last set has been played.
+      key={room.quiz_number}
       playerToken={playerToken}
       scoringMode={scoringMode}
       onScoringModeChange={setScoringMode}
-      label={room.phase === "results" ? "Start next quiz" : "Start"}
+      topic={topic}
+      onTopicChange={setTopic}
+      startLabel={room.phase === "results" ? "Start next quiz" : "Start"}
     />
   );
 
@@ -116,7 +121,7 @@ export function PlayerGame({
       <Waiting player={player}>
         {hostControls || (
           <p className="opacity-70">
-            Look at the big screen and wait for the quiz to start.
+            Look at the big screen and wait for the host to start the quiz.
           </p>
         )}
       </Waiting>
@@ -132,10 +137,6 @@ export function PlayerGame({
     );
   }
 
-  if (!question) {
-    return <CenteredMessage title="This question is missing" />;
-  }
-
   const content = questionPhase();
   // The host also plays, with their controls above the game.
   return player.is_host ? (
@@ -149,7 +150,12 @@ export function PlayerGame({
 
   // What the phone shows during the countdown, the question and the reveal.
   function questionPhase(): ReactNode {
-    if (!question) return null;
+    // The question loads at the start of each phase.
+    const loading = (
+      <main className="flex flex-1 items-center justify-center p-8 opacity-70">
+        Loading…
+      </main>
+    );
 
     if (room.paused_at !== null) {
       return (
@@ -174,6 +180,7 @@ export function PlayerGame({
         );
 
       case "question":
+        if (!question) return loading;
         if (myAnswer && myAnswer.status !== "failed") {
           return (
             <main className="flex flex-1 flex-col items-center justify-center gap-6 p-8 text-center">
@@ -227,6 +234,7 @@ export function PlayerGame({
             </main>
           );
         }
+        if (question?.correct == null) return loading;
         const saved = myAnswer?.status === "saved" ? myAnswer : null;
         const correct = saved?.option === question.correct;
         const correctLabel = `${OPTION_LABELS[question.correct]}: ${
@@ -350,89 +358,5 @@ function Waiting({
       </p>
       {children}
     </main>
-  );
-}
-
-const SCORING_OPTIONS: { mode: ScoringMode; label: string; hint: string }[] = [
-  {
-    mode: "most_correct",
-    label: "Most correct",
-    hint: "Most correct answers wins",
-  },
-  { mode: "speed", label: "Speed", hint: "Fast correct answers score more" },
-];
-
-// The host's controls between quizzes. Scoring mode is the only setting for
-// now; the other settings come later.
-function StartControls({
-  playerToken,
-  scoringMode,
-  onScoringModeChange,
-  label,
-}: {
-  playerToken: string;
-  scoringMode: ScoringMode;
-  onScoringModeChange: (mode: ScoringMode) => void;
-  label: string;
-}) {
-  const [starting, setStarting] = useState(false);
-  const [failed, setFailed] = useState(false);
-
-  async function start() {
-    setStarting(true);
-    setFailed(false);
-    try {
-      await startQuiz(playerToken, {
-        scoringMode,
-        questionCount: QUESTIONS.length,
-        answerSeconds: ANSWER_SECONDS,
-      });
-    } catch (error) {
-      console.error("Could not start the quiz", error);
-      setFailed(true);
-    }
-    setStarting(false);
-  }
-
-  return (
-    <div className="flex w-full max-w-sm flex-col gap-3">
-      <fieldset className="flex flex-col gap-2">
-        <legend className="mb-2 font-semibold">Scoring</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {SCORING_OPTIONS.map((option) => (
-            <button
-              key={option.mode}
-              type="button"
-              aria-pressed={scoringMode === option.mode}
-              onClick={() => onScoringModeChange(option.mode)}
-              className={`flex flex-col gap-1 rounded-xl p-3 text-left ${
-                scoringMode === option.mode
-                  ? "bg-violet-600 text-white"
-                  : "bg-foreground/5"
-              }`}
-            >
-              <span className="font-bold">{option.label}</span>
-              <span className="text-sm opacity-80">{option.hint}</span>
-            </button>
-          ))}
-        </div>
-      </fieldset>
-      {failed && (
-        <p role="alert" className="rounded-xl bg-red-500/15 p-3">
-          Could not start the quiz. Try again.
-        </p>
-      )}
-      <button
-        type="button"
-        onClick={start}
-        disabled={starting}
-        className="rounded-xl bg-violet-600 py-4 text-xl font-bold text-white disabled:opacity-50"
-      >
-        {starting ? "Starting…" : label}
-      </button>
-      <p className="text-sm opacity-60">
-        {QUESTIONS.length} questions, {ANSWER_SECONDS} seconds each.
-      </p>
-    </div>
   );
 }

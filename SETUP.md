@@ -5,7 +5,7 @@
 - **GitHub** – create an account at [github.com](https://github.com), turn on two-factor login, and send your username to Christian so you can be invited to the repo.
 - **Supabase** – sign up at [supabase.com](https://supabase.com) with your GitHub account, and you'll be invited to the project.
 - **AI coding tool** – your choice. Start with GitHub Copilot Free, or use Claude Pro, ChatGPT Plus or Cursor if you prefer.
-- **Groq** – sign up at [console.groq.com](https://console.groq.com) for a free API key. Only needed if you work on question generation.
+- **Groq** – sign up at [console.groq.com](https://console.groq.com) for a free API key. Needed to play multiplayer quizzes locally, because the questions are made by an LLM on Groq.
 - **Not needed:** Vercel. Christian owns the hosting.
 
 ## 2. Install

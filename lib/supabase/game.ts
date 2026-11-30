@@ -21,6 +21,18 @@ export type Quiz = {
   started_at: string;
 };
 
+/**
+ * A question as the database shows it right now: from its countdown on, and
+ * with its correct option only from its reveal on (null before that).
+ */
+export type QuizQuestion = {
+  quiz_number: number;
+  question_number: number;
+  text: string;
+  options: [string, string, string, string];
+  correct: number | null;
+};
+
 async function call(name: string, args: Record<string, unknown>) {
   const { data, error } = await getSupabaseBrowserClient().rpc(name, args);
   if (error) throw error;
@@ -33,15 +45,16 @@ export async function startQuiz(
   playerToken: string,
   settings: {
     scoringMode: ScoringMode;
-    questionCount: number;
     answerSeconds: number;
+    /** The questions to play, made by /api/questions. */
+    questionSetId: string;
   },
 ): Promise<void> {
   await call("start_quiz", {
     p_player_token: playerToken,
     p_scoring_mode: settings.scoringMode,
-    p_question_count: settings.questionCount,
     p_answer_seconds: settings.answerSeconds,
+    p_question_set_id: settings.questionSetId,
   });
 }
 
@@ -189,20 +202,35 @@ export async function getVoidedQuestions(
   return data.map((row) => row.question_number as number);
 }
 
+/**
+ * The questions of one quiz, or of every quiz in the room, that may be seen
+ * right now (see QuizQuestion).
+ */
+export async function getQuestions(
+  roomId: string,
+  quizNumber?: number,
+): Promise<QuizQuestion[]> {
+  return (await call("get_questions", {
+    p_room_id: roomId,
+    p_quiz_number: quizNumber ?? null,
+  })) as QuizQuestion[];
+}
+
 export type VoidedQuestion = { quiz_number: number; question_number: number };
 
 /**
  * Everything played in a room so far (a game night): all quizzes with their
- * answers and voided questions. Answers to an open question are hidden by
+ * questions, answers and voided questions. Answers to an open question are hidden by
  * the database, so call this between questions or after a quiz.
  */
 export async function getGameNight(roomId: string): Promise<{
   quizzes: Quiz[];
   answers: (Answer & { quiz_number: number })[];
   voided: VoidedQuestion[];
+  questions: QuizQuestion[];
 }> {
   const supabase = getSupabaseBrowserClient();
-  const [quizzes, answers, voided] = await Promise.all([
+  const [quizzes, answers, voided, questions] = await Promise.all([
     supabase
       .from("quizzes")
       .select(
@@ -216,10 +244,11 @@ export async function getGameNight(roomId: string): Promise<{
       .from("voided_questions")
       .select("quiz_number, question_number")
       .eq("room_id", roomId),
+    getQuestions(roomId),
   ]);
   if (quizzes.error) throw quizzes.error;
   if (voided.error) throw voided.error;
-  return { quizzes: quizzes.data, answers, voided: voided.data };
+  return { quizzes: quizzes.data, answers, voided: voided.data, questions };
 }
 
 // Supabase returns at most 1,000 rows per request, and a long game night can

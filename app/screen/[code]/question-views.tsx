@@ -158,7 +158,7 @@ export function RevealView({
     <QuestionLayout
       question={question}
       progress={progress}
-      correct={question.correct}
+      correct={question.correct ?? undefined}
       top={<p className="shrink-0 text-4xl font-bold">Answer</p>}
     >
       {answers === "error" && (

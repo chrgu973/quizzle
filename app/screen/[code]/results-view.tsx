@@ -81,7 +81,20 @@ export function ResultsView({
     const awards = findAwards(current);
     if (awards.length > 0) {
       panels.push(
-        <AwardsPanel key="awards" awards={awards} playersById={playersById} />,
+        <AwardsPanel
+          key="awards"
+          awards={awards}
+          playersById={playersById}
+          questionText={(number) =>
+            gameNight === "error"
+              ? undefined
+              : gameNight.questions.find(
+                  (question) =>
+                    question.quiz_number === quiz.quiz_number &&
+                    question.question_number === number,
+                )?.text
+          }
+        />,
       );
     }
   }

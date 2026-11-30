@@ -1,4 +1,3 @@
-import { QUESTIONS } from "@/lib/game/questions";
 import type { QuizResultsInput } from "@/lib/game/scoring";
 import type { getGameNight, Quiz } from "@/lib/supabase/game";
 import type { Player } from "@/lib/supabase/lobby";
@@ -21,9 +20,16 @@ export function quizInputs(
     quiz,
     scoringMode: quiz.scoring_mode,
     answerSeconds: quiz.answer_seconds,
-    // Until step 4, every quiz uses the start of the same question list.
-    correctOptions: QUESTIONS.slice(0, quiz.question_count).map(
-      (question) => question.correct,
+    // -1 for a question without a known answer (a quiz from before step 4,
+    // which used a hard-coded list): it counts as wrong for everyone.
+    correctOptions: Array.from(
+      { length: quiz.question_count },
+      (_, number) =>
+        gameNight.questions.find(
+          (question) =>
+            question.quiz_number === quiz.quiz_number &&
+            question.question_number === number,
+        )?.correct ?? -1,
     ),
     playerIds: playersInQuiz(players, quiz).map((player) => player.id),
     answers: gameNight.answers
