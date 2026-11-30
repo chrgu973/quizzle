@@ -17,9 +17,9 @@ import {
   type TopicCheck,
 } from "./topic";
 import type { Language, QuestionDifficulty } from "./types";
+import { VERIFY_SCHEMA, judgeVerification, verifyMessages } from "./verify";
 
-// The question pipeline (see "Questions" in docs/SPEC.md). Steps 1, 2, 3
-// and 5; the verifier (step 4) comes in a later pull request.
+// The question pipeline (see "Questions" in docs/SPEC.md).
 
 /** Tokens and cost of one or more LLM calls, for the events log. */
 export type CallStats = {
@@ -81,18 +81,26 @@ export const MIN_QUESTIONS = 5;
 
 export type MadeSet = {
   questions: MadeQuestion[];
+  /** The generator's calls, and how many questions each step kept. */
   stats: CallStats & {
     asked: number;
     generated: number;
     passedFormat: number;
+    verified: number;
+    /** Why questions were dropped, by the format check and the verifier. */
     dropped: Record<string, number>;
+    verifier: CallStats;
   };
 };
 
 /**
- * Steps 2, 3 and 5: generates twice as many questions as needed, keeps
- * those that pass the format check, and shuffles their options. If fewer
- * than `count` pass, the quiz gets fewer questions (at least MIN_QUESTIONS).
+ * Steps 2–5: generates twice as many questions as needed, keeps those that
+ * pass the format check, shuffles their options, and keeps those the
+ * verifier confirms. If fewer than `count` are left, the quiz gets fewer
+ * questions (at least MIN_QUESTIONS).
+ *
+ * The options are shuffled before the verifier sees them, so their order
+ * gives nothing away (the generator writes the correct answer first).
  */
 export async function makeQuestions(input: {
   title: string;
@@ -106,16 +114,51 @@ export async function makeQuestions(input: {
     asked: 0,
     generated: 0,
     passedFormat: 0,
+    verified: 0,
     dropped: {},
+    verifier: emptyStats(),
+  };
+  const drop = (reasons: readonly string[]) => {
+    for (const reason of reasons) {
+      stats.dropped[reason] = (stats.dropped[reason] ?? 0) + 1;
+    }
   };
   const started = Date.now();
   const target = input.count * 2;
   // One more batch than needed, for questions that fail the format check.
   const maxBatches = Math.ceil(target / BATCH_SIZE) + 1;
-  const passed: DraftQuestion[] = [];
+  const drafts: DraftQuestion[] = [];
+  const verified: MadeQuestion[] = [];
+  const verifying: Promise<void>[] = [];
+  let verifierError: unknown = null;
 
-  for (let batch = 0; batch < maxBatches && passed.length < target; batch++) {
-    const ask = Math.min(BATCH_SIZE, target - passed.length);
+  // The verifier uses another model, with its own rate limit, so it checks
+  // each batch while the generator writes the next one.
+  function verify(batch: MadeQuestion[]): Promise<void> {
+    return chatJson({
+      role: "verifier",
+      messages: verifyMessages(batch),
+      schemaName: "verification",
+      schema: VERIFY_SCHEMA,
+      maxTokens: 6000,
+    }).then(
+      ({ data, usage }) => {
+        addUsage(stats.verifier, usage);
+        const result = judgeVerification(batch, data);
+        verified.push(...result.passed);
+        drop(result.dropped);
+      },
+      (error: unknown) => {
+        // Unchecked questions are not played.
+        console.error("Verification failed", error);
+        verifierError = error;
+        drop(batch.map(() => "verifier failed"));
+      },
+    );
+  }
+
+  for (let batch = 0; batch < maxBatches && drafts.length < target; batch++) {
+    const ask = Math.min(BATCH_SIZE, target - drafts.length);
     let data: unknown;
     try {
       const answer = await chatJson({
@@ -123,7 +166,7 @@ export async function makeQuestions(input: {
         messages: generationMessages({
           ...input,
           count: ask,
-          avoid: passed.map((question) => question.text),
+          avoid: drafts.map((question) => question.text),
         }),
         schemaName: "quiz_questions",
         schema: QUESTIONS_SCHEMA,
@@ -133,7 +176,8 @@ export async function makeQuestions(input: {
       data = answer.data;
     } catch (error) {
       // With enough questions already, play with those.
-      if (passed.length >= input.count) break;
+      if (drafts.length >= input.count) break;
+      await Promise.all(verifying);
       throw error;
     }
     stats.asked += ask;
@@ -141,27 +185,36 @@ export async function makeQuestions(input: {
     const checked = checkFormat(
       data,
       input.difficulty,
-      passed.map((question) => question.text),
+      drafts.map((question) => question.text),
     );
     stats.generated += checked.passed.length + checked.dropped.length;
-    for (const reason of checked.dropped) {
-      stats.dropped[reason] = (stats.dropped[reason] ?? 0) + 1;
+    drop(checked.dropped);
+    drafts.push(...checked.passed);
+    if (checked.passed.length > 0) {
+      verifying.push(
+        verify(checked.passed.map((draft) => shuffleOptions(draft))),
+      );
     }
-    passed.push(...checked.passed);
   }
-  stats.passedFormat = passed.length;
+  await Promise.all(verifying);
+  stats.passedFormat = drafts.length;
+  stats.verified = verified.length;
   stats.ms = Date.now() - started;
 
-  if (passed.length < MIN_QUESTIONS) {
+  if (verified.length < MIN_QUESTIONS) {
+    // If the verifier itself failed, say why (for example its rate limit).
+    if (verifierError instanceof LlmError) throw verifierError;
+    if (verifierError) {
+      throw new LlmError("verifier_failed", String(verifierError));
+    }
     throw new LlmError(
       "too_few_questions",
-      `Only ${passed.length} questions passed the checks`,
+      `Only ${verified.length} questions passed the checks`,
     );
   }
 
   // A random selection in random order, so the areas are mixed.
-  const chosen = shuffled(passed).slice(0, input.count);
-  return { questions: chosen.map((draft) => shuffleOptions(draft)), stats };
+  return { questions: shuffled(verified).slice(0, input.count), stats };
 }
 
 function shuffled<T>(list: readonly T[]): T[] {
