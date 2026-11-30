@@ -100,7 +100,8 @@ export type MadeSet = {
     verified: number;
     /** Why questions were dropped, by the format check and the verifier. */
     dropped: Record<string, number>;
-    verifier: CallStats;
+    /** The verifier's calls, or "off" if the host turned it off. */
+    verifier: CallStats | "off";
   };
 };
 
@@ -121,6 +122,11 @@ export async function makeQuestions(input: {
   areas: readonly string[];
   language: Language;
   plan: QuestionPlan;
+  /**
+   * Whether the verifier checks the questions. A testing setting on the
+   * host's phone, to compare quizzes with and without it.
+   */
+  verify: boolean;
 }): Promise<MadeSet> {
   const stats: MadeSet["stats"] = {
     ...emptyStats(),
@@ -129,8 +135,9 @@ export async function makeQuestions(input: {
     passedFormat: 0,
     verified: 0,
     dropped: {},
-    verifier: emptyStats(),
+    verifier: input.verify ? emptyStats() : "off",
   };
+  const verifierStats = stats.verifier;
   const drop = (reasons: readonly string[]) => {
     for (const reason of reasons) {
       stats.dropped[reason] = (stats.dropped[reason] ?? 0) + 1;
@@ -156,8 +163,10 @@ export async function makeQuestions(input: {
       maxTokens: BATCH_MAX_TOKENS,
     }).then(
       ({ data, usage }) => {
-        addUsage(stats.verifier, usage);
-        stats.verifier.ms += Date.now() - verifyStarted;
+        if (verifierStats !== "off") {
+          addUsage(verifierStats, usage);
+          verifierStats.ms += Date.now() - verifyStarted;
+        }
         const result = judgeVerification(batch, data);
         verified.push(...result.passed);
         drop(result.dropped);
@@ -215,11 +224,9 @@ export async function makeQuestions(input: {
         drop(checked.dropped);
         drafts.push(...checked.passed);
         made += checked.passed.length;
-        if (checked.passed.length > 0) {
-          verifying.push(
-            verify(checked.passed.map((draft) => shuffleOptions(draft))),
-          );
-        }
+        const batchMade = checked.passed.map((draft) => shuffleOptions(draft));
+        if (verifierStats === "off") verified.push(...batchMade);
+        else if (batchMade.length > 0) verifying.push(verify(batchMade));
       }
     }
   } finally {
@@ -241,11 +248,12 @@ export async function makeQuestions(input: {
     // If the verifier itself failed, say why (for example its rate limit).
     if (verifierError instanceof LlmError) throw verifierError;
     if (verifierError) {
-      throw new LlmError("verifier_failed", String(verifierError));
+      throw new LlmError("verifier_failed", String(verifierError), stats);
     }
     throw new LlmError(
       "too_few_questions",
       `Only ${questions.length} questions passed the checks`,
+      stats,
     );
   }
   return { questions, stats };
