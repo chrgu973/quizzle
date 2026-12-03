@@ -20,14 +20,17 @@ import type { QuestionsResponse } from "@/app/api/questions/route";
 import type { TopicResponse } from "@/app/api/topic/route";
 
 // The settings the host chooses (see "Settings" in docs/SPEC.md). The first
-// three shape the questions, so they are chosen with the topic; the last
-// two only change how the quiz is played, so they are chosen at Start.
+// three shape the questions, so they are chosen with the topic; answer
+// time, scoring and question text on phones only change how the quiz is
+// played, so they are chosen at Start.
 export type QuizSettings = {
   difficulty: Difficulty;
   questionCount: number;
   language: Language;
   answerSeconds: AnswerTimeSeconds;
   scoringMode: ScoringMode;
+  /** Whether phones show the question text above the options. */
+  questionTextOnPhones: boolean;
   /**
    * Whether a second LLM checks the questions (the verifier). Not in the
    * spec: a testing setting, to compare quizzes with and without it.
@@ -46,9 +49,15 @@ export function defaultQuizSettings(): QuizSettings {
     language: navigator.language.toLowerCase().startsWith("sv") ? "sv" : "en",
     answerSeconds: DEFAULT_ANSWER_TIME,
     scoringMode: DEFAULT_SCORING_MODE,
+    questionTextOnPhones: false,
     verifyQuestions: true,
   };
 }
+
+const QUESTION_TEXT_OPTIONS = [
+  { value: "off", label: "Off", hint: "Read it on the big screen" },
+  { value: "on", label: "On", hint: "For players far from the screen" },
+] as const;
 
 const VERIFY_OPTIONS = [
   { value: "on", label: "On", hint: "A second AI checks each question" },
@@ -242,6 +251,7 @@ export function QuizSetup({
         scoringMode: settings.scoringMode,
         answerSeconds: settings.answerSeconds,
         questionSetId,
+        questionTextOnPhones: settings.questionTextOnPhones,
       });
     } catch (error) {
       console.error("Could not start the quiz", error);
@@ -401,6 +411,13 @@ export function QuizSetup({
             options={SCORING_OPTIONS}
             value={settings.scoringMode}
             onChange={(value) => change("scoringMode", value)}
+            columns="grid-cols-2"
+          />
+          <Choice
+            legend="Question text on phones"
+            options={[...QUESTION_TEXT_OPTIONS]}
+            value={settings.questionTextOnPhones ? "on" : "off"}
+            onChange={(value) => change("questionTextOnPhones", value === "on")}
             columns="grid-cols-2"
           />
           {startFailed && (

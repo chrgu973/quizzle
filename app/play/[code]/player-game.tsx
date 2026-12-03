@@ -15,6 +15,7 @@ import {
 } from "@/lib/supabase/game";
 import type { Player, RoomState } from "@/lib/supabase/lobby";
 import { useCurrentQuestion } from "@/lib/supabase/use-current-question";
+import { useQuiz } from "@/lib/supabase/use-quiz";
 import { QuizSetup, defaultQuizSettings } from "./quiz-setup";
 
 const ANSWER_ERROR_TEXT: Record<AnswerError, string> = {
@@ -84,6 +85,9 @@ export function PlayerGame({
     };
   }, [answering, roomId, quizNumber, questionNumber, player.id, key]);
   const question = useCurrentQuestion(room);
+  // The settings of the quiz that is on, for "question text on phones".
+  const quiz = useQuiz(room.id, room.quiz_number);
+  const questionText = quiz?.question_text_on_phones ? question?.text : null;
 
   async function choose(option: number) {
     setAnswer({ key, option, status: "sending" });
@@ -191,14 +195,19 @@ export function PlayerGame({
                   ? "Sending…"
                   : "Answer locked in"}
               </p>
+              {questionText && <p className="opacity-70">{questionText}</p>}
             </main>
           );
         }
         return (
           <main className="flex flex-1 flex-col gap-4 p-4">
-            <p className="text-center opacity-70">
-              Read the question on the big screen.
-            </p>
+            {questionText ? (
+              <h1 className="text-center text-2xl font-bold">{questionText}</h1>
+            ) : (
+              <p className="text-center opacity-70">
+                Read the question on the big screen.
+              </p>
+            )}
             {myAnswer?.error && (
               <p
                 role="alert"
