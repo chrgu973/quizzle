@@ -19,6 +19,8 @@ export type Quiz = {
   question_count: number;
   answer_seconds: number;
   started_at: string;
+  /** Whether phones show the question text above the options. */
+  question_text_on_phones: boolean;
 };
 
 /**
@@ -32,6 +34,9 @@ export type QuizQuestion = {
   options: [string, string, string, string];
   correct: number | null;
 };
+
+const QUIZ_COLUMNS =
+  "quiz_number, scoring_mode, question_count, answer_seconds, started_at, question_text_on_phones";
 
 async function call(name: string, args: Record<string, unknown>) {
   const { data, error } = await getSupabaseBrowserClient().rpc(name, args);
@@ -48,6 +53,7 @@ export async function startQuiz(
     answerSeconds: number;
     /** The questions to play, made by /api/questions. */
     questionSetId: string;
+    questionTextOnPhones: boolean;
   },
 ): Promise<void> {
   await call("start_quiz", {
@@ -55,6 +61,7 @@ export async function startQuiz(
     p_scoring_mode: settings.scoringMode,
     p_answer_seconds: settings.answerSeconds,
     p_question_set_id: settings.questionSetId,
+    p_question_text_on_phones: settings.questionTextOnPhones,
   });
 }
 
@@ -134,9 +141,7 @@ export async function getQuiz(
 ): Promise<Quiz> {
   const { data, error } = await getSupabaseBrowserClient()
     .from("quizzes")
-    .select(
-      "quiz_number, scoring_mode, question_count, answer_seconds, started_at",
-    )
+    .select(QUIZ_COLUMNS)
     .eq("room_id", roomId)
     .eq("quiz_number", quizNumber)
     .single<Quiz>();
@@ -233,9 +238,7 @@ export async function getGameNight(roomId: string): Promise<{
   const [quizzes, answers, voided, questions] = await Promise.all([
     supabase
       .from("quizzes")
-      .select(
-        "quiz_number, scoring_mode, question_count, answer_seconds, started_at",
-      )
+      .select(QUIZ_COLUMNS)
       .eq("room_id", roomId)
       .order("quiz_number")
       .returns<Quiz[]>(),
